@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in Office doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please don't include space names, agent names or paths you'd rather keep to yourself; made-up ones are fine. The demo space ("Office: demo space" in the command palette) is a good place to reproduce a problem.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+      placeholder: I opened Office for a space with six agents, but one of them…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Open a space with…
+        2. …
+  - type: input
+    id: herdr
+    attributes:
+      label: Herdr version
+      description: Run `herdr-app --version`.
+      placeholder: herdr-app 0.1.18
+    validations:
+      required: true
+  - type: input
+    id: office
+    attributes:
+      label: Office version
+      description: Run `sh install.sh --version`, or see VERSION in mods/Office/self.js.
+      placeholder: 1.0.0
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options: [macOS, Linux, Windows]
+    validations:
+      required: true
+  - type: textarea
+    id: shots
+    attributes:
+      label: Screenshot or error
+      description: A screenshot, or the error from `herdr-app status` or `herdr-app check`, helps a lot.

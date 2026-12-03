@@ -1,0 +1,268 @@
+name: check
+
+# Every push and pull request, and every Monday against the newest Herdr, so a Herdr change that breaks
+# the mod shows up here before people meet it.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mod:
+    name: Mod loads in Herdr (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Package holds no stray files
+        run: |
+          found=$(find . -path ./.git -prune -o \( -name '._*' -o -name '.DS_Store' -o -name 'jsconfig.json' -o -name '*.d.ts' \) -print)
+          if [ -n "$found" ]; then echo "These must not be published:"; echo "$found"; exit 1; fi
+      - name: JSON files are valid
+        run: python3 -m json.tool mods/Office/mod.json > /dev/null
+      - name: JavaScript syntax
+        run: |
+          for f in mods/Office/*.js; do
+            cp "$f" "$RUNNER_TEMP/check.mjs"
+            node --check "$RUNNER_TEMP/check.mjs" || { echo "syntax error in $f"; exit 1; }
+          done
+      - name: Install the Herdr app
+        run: |
+          curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: herdr-app check
+        run: |
+          # herdr-app writes type files into the folder it checks, so it checks a copy (the folder
+          # name stays Office: the mod finds its sprites by it).
+          mkdir -p "$RUNNER_TEMP/copy/mods"
+          cp -R mods/Office "$RUNNER_TEMP/copy/mods/Office"
+          herdr-app --version && herdr-app check "$RUNNER_TEMP/copy/mods/Office"
+
+  install-sh:
+    name: install.sh (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: shellcheck
+        if: runner.os == 'Linux'
+        run: shellcheck -s sh install.sh
+      - name: Install, update, uninstall
+        run: |
+          set -eu
+          export HERDR_APP_HOME="$RUNNER_TEMP/herdr-app"
+          mkdir -p "$HERDR_APP_HOME"
+          [ "$(sh install.sh --version)" = "$(sed -n 's/^VERSION=//p' install.sh)" ]
+          sh install.sh
+          test -f "$HERDR_APP_HOME/mods/Office/main.js"
+          test -f "$HERDR_APP_HOME/mods/Office/mod.json"
+          test -d "$HERDR_APP_HOME/mods/Office/sprites"
+          echo '{"Example": "a note"}' > "$HERDR_APP_HOME/mods/Office/notes.json"
+          sh install.sh
+          test -f "$HERDR_APP_HOME/mods/Office/notes.json"
+          sh install.sh --uninstall
+          test ! -e "$HERDR_APP_HOME/mods/Office/main.js"
+          test -f "$HERDR_APP_HOME/mods/Office/notes.json"
+          rm -rf "$HERDR_APP_HOME/mods/Office"
+          sh install.sh && sh install.sh --uninstall
+          test ! -e "$HERDR_APP_HOME/mods/Office"
+          if sh install.sh --nope; then exit 1; else test $? -eq 2; fi
+      - name: A different mod is left alone, and another folder name works
+        run: |
+          set -eu
+          export HERDR_APP_HOME="$RUNNER_TEMP/herdr-app-other"
+          mkdir -p "$HERDR_APP_HOME/mods/Office"
+          echo "// someone else's mod" > "$HERDR_APP_HOME/mods/Office/main.js"
+          if sh install.sh; then exit 1; fi
+          grep -q "someone else" "$HERDR_APP_HOME/mods/Office/main.js"
+          OFFICE_NAME="Office 2" sh install.sh
+          grep -q '"mod": "Office 2"' "$HERDR_APP_HOME/mods/Office 2/mod.json"
+      - name: Folders that are not ours are left alone, and a signal never leaves a broken install
+        run: |
+          set -eu
+          export HERDR_APP_HOME="$RUNNER_TEMP/herdr-app-safety"
+          mkdir -p "$HERDR_APP_HOME/mods/Office"
+          # A mod that merely mentions the marker later in main.js is not ours: no update, no uninstall.
+          printf '// someone else\n// Office for Herdr is mentioned here\n' > "$HERDR_APP_HOME/mods/Office/main.js"
+          echo "// theirs" > "$HERDR_APP_HOME/mods/Office/other.js"
+          if sh install.sh; then exit 1; fi
+          if sh install.sh --uninstall; then exit 1; fi
+          test -f "$HERDR_APP_HOME/mods/Office/main.js" && test -f "$HERDR_APP_HOME/mods/Office/other.js"
+          # A folder with no main.js was never installed by us: uninstall leaves it alone.
+          rm "$HERDR_APP_HOME/mods/Office/main.js"
+          if sh install.sh --uninstall; then exit 1; fi
+          test -f "$HERDR_APP_HOME/mods/Office/other.js"
+          rm -rf "$HERDR_APP_HOME/mods/Office"
+          # Folder names that would break mod.json are refused.
+          for bad in 'a&b' 'a"b' 'a/b' '.hidden'; do
+            if OFFICE_NAME="$bad" sh install.sh; then echo "accepted $bad"; exit 1; fi
+          done
+          # A TERM during an update ends it as a failure and leaves the installed mod whole.
+          sh install.sh > /dev/null
+          for delay in 0.02 0.05 0.1 0.2; do
+            sh install.sh > "$RUNNER_TEMP/term.txt" 2>&1 &
+            pid=$!
+            sleep "$delay"
+            kill -TERM "$pid" 2>/dev/null || true
+            rc=0; wait "$pid" || rc=$?
+            if [ "$rc" -eq 0 ]; then continue; fi
+            if grep -q '^Done' "$RUNNER_TEMP/term.txt"; then echo "reported Done after a signal"; exit 1; fi
+            test -f "$HERDR_APP_HOME/mods/Office/main.js"
+            test "$(find "$HERDR_APP_HOME/mods/Office/sprites" -name "*.svg" | wc -l)" -gt 50
+            test "$(find "$HERDR_APP_HOME/mods/Office" -maxdepth 1 -name "*.js" | wc -l)" -gt 5
+          done
+      - name: Install from an archive when run without the files beside it
+        run: |
+          set -eu
+          export HERDR_APP_HOME="$RUNNER_TEMP/herdr-app-download"
+          mkdir -p "$HERDR_APP_HOME"
+          # The same layout as GitHub's archive of a ref: one top folder holding the tracked files.
+          git archive --format=tar.gz --prefix=herdr-office-rehearsal/ -o "$RUNNER_TEMP/office.tar.gz" HEAD
+          # Read from standard input, as the one-line install does: no files sit beside it.
+          OFFICE_URL="$RUNNER_TEMP/office.tar.gz" sh < install.sh
+          test -f "$HERDR_APP_HOME/mods/Office/main.js"
+          sh install.sh --uninstall
+          test ! -e "$HERDR_APP_HOME/mods/Office"
+      - name: Install from GitHub, download mode, at this commit
+        env:
+          OFFICE_REF: ${{ github.sha }}
+        run: |
+          set -eu
+          export HERDR_APP_HOME="$RUNNER_TEMP/herdr-app-github"
+          mkdir -p "$HERDR_APP_HOME"
+          # Standard input again, so nothing beside it is used: the files come from GitHub at the pushed commit.
+          sh < install.sh
+          test -f "$HERDR_APP_HOME/mods/Office/main.js"
+          sh install.sh --uninstall
+          test ! -e "$HERDR_APP_HOME/mods/Office"
+
+  install-ps1:
+    name: install.ps1 (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $r = Invoke-ScriptAnalyzer -Path install.ps1 -Severity Warning,Error
+          if ($r) { $r | Format-Table -AutoSize | Out-String | Write-Output; exit 1 }
+      - name: Install, update, uninstall (PowerShell 7 and Windows PowerShell 5.1)
+        shell: pwsh
+        run: |
+          # The same layout as GitHub's archive of a ref: one top folder holding the tracked files.
+          $zip = Join-Path $env:RUNNER_TEMP "office.zip"
+          git archive --format=zip --prefix=herdr-office-rehearsal/ -o $zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw "git archive failed" }
+          foreach ($ps in @("pwsh", "powershell")) {
+            $app = Join-Path $env:RUNNER_TEMP "herdr-app-$ps"
+            New-Item -ItemType Directory -Path $app -Force | Out-Null
+            $v = & $ps -NoProfile -File install.ps1 -Version
+            if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "$ps -Version printed '$v'" }
+            & $ps -NoProfile -File install.ps1 -AppHome $app
+            if ($LASTEXITCODE -ne 0) { throw "$ps install failed" }
+            foreach ($f in @("main.js", "mod.json", "sprites")) { if (-not (Test-Path -LiteralPath (Join-Path $app "mods\Office\$f"))) { throw "$ps did not install $f" } }
+            Set-Content -LiteralPath (Join-Path $app "mods\Office\notes.json") -Value '{}'
+            & $ps -NoProfile -File install.ps1 -AppHome $app
+            if ($LASTEXITCODE -ne 0) { throw "$ps update failed" }
+            & $ps -NoProfile -File install.ps1 -AppHome $app -Uninstall
+            if ($LASTEXITCODE -ne 0) { throw "$ps uninstall failed" }
+            if (Test-Path -LiteralPath (Join-Path $app "mods\Office\main.js")) { throw "$ps left main.js behind" }
+            if (-not (Test-Path -LiteralPath (Join-Path $app "mods\Office\notes.json"))) { throw "$ps removed a file that is not Office's" }
+            Remove-Item -LiteralPath (Join-Path $app "mods\Office") -Recurse -Force
+            # Without the files beside the script: from an archive, as the one-line install does.
+            $lone = Join-Path $env:RUNNER_TEMP "lone-$ps"
+            New-Item -ItemType Directory -Path $lone -Force | Out-Null
+            Copy-Item -LiteralPath install.ps1 -Destination $lone
+            & $ps -NoProfile -File (Join-Path $lone "install.ps1") -AppHome $app -Url $zip
+            if ($LASTEXITCODE -ne 0) { throw "$ps archive install failed" }
+            if (-not (Test-Path -LiteralPath (Join-Path $app "mods\Office\main.js"))) { throw "$ps archive install left no main.js" }
+            # Download mode against GitHub, at this commit (the tag is never needed).
+            Remove-Item -LiteralPath (Join-Path $app "mods\Office") -Recurse -Force
+            & $ps -NoProfile -File (Join-Path $lone "install.ps1") -AppHome $app -Ref $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "$ps download install failed" }
+            if (-not (Test-Path -LiteralPath (Join-Path $app "mods\Office\main.js"))) { throw "$ps download install left no main.js" }
+            # Folders that are not ours are left alone; names that would break mod.json are refused.
+            $theirs = Join-Path $app "mods\Office"
+            New-Item -ItemType Directory -Path $theirs -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $theirs "main.js") -Value @("// someone else", "// Office for Herdr is mentioned here")
+            Set-Content -LiteralPath (Join-Path $theirs "other.js") -Value "// theirs"
+            & $ps -NoProfile -File (Join-Path $lone "install.ps1") -AppHome $app -Url $zip
+            if ($LASTEXITCODE -eq 0) { throw "$ps updated a mod that is not ours" }
+            & $ps -NoProfile -File install.ps1 -AppHome $app -Uninstall
+            if ($LASTEXITCODE -eq 0) { throw "$ps uninstalled a mod that is not ours" }
+            if (-not (Test-Path -LiteralPath (Join-Path $theirs "other.js"))) { throw "$ps deleted files of a mod that is not ours" }
+            Remove-Item -LiteralPath (Join-Path $theirs "main.js")
+            & $ps -NoProfile -File install.ps1 -AppHome $app -Uninstall
+            if ($LASTEXITCODE -eq 0) { throw "$ps uninstalled a folder with no main.js" }
+            if (-not (Test-Path -LiteralPath (Join-Path $theirs "other.js"))) { throw "$ps deleted files in a folder that was never installed" }
+            foreach ($bad in @('a&b', 'a"b', 'a/b', '.hidden')) {
+              & $ps -NoProfile -File install.ps1 -AppHome $app -Name $bad
+              if ($LASTEXITCODE -ne 2) { throw "$ps accepted the name $bad (exit $LASTEXITCODE)" }
+            }
+            & $ps -NoProfile -File install.ps1 -AppHome $app -Name "a/b"
+            if ($LASTEXITCODE -ne 2) { throw "$ps accepted a bad name (exit $LASTEXITCODE)" }
+          }
+
+  docs:
+    name: Docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Package documents are all there
+        run: |
+          for f in LICENSE README.md CHANGELOG.md RECIPE.md SECURITY.md CONTRIBUTING.md CODE_OF_CONDUCT.md .gitignore install.sh install.ps1; do
+            test -s "$f" || { echo "missing or empty: $f"; exit 1; }
+          done
+          grep -q '^MIT License' LICENSE || { echo "LICENSE is not the MIT license"; exit 1; }
+          [ "$(wc -c < RECIPE.md)" -lt 65536 ] || { echo "RECIPE.md is 64 KB or more"; exit 1; }
+          grep -q '\._\*' .gitignore || { echo ".gitignore must list ._*"; exit 1; }
+      - name: Credit line and one-line installs
+        run: |
+          repo=https://github.com/ibrahimawadhamid/herdr-office
+          grep "Made with ❤️ by" README.md | grep -F "$repo" | grep -q "Ibrahim Awad" || { echo "README.md lacks the credit line linking $repo"; exit 1; }
+          sh_line='curl -fsSL https://raw.githubusercontent.com/ibrahimawadhamid/herdr-office/main/install.sh | sh'
+          ps_line='& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ibrahimawadhamid/herdr-office/main/install.ps1)))'
+          for f in README.md RECIPE.md; do
+            grep -qF "$sh_line" "$f" || { echo "$f lacks the install.sh one-liner"; exit 1; }
+            grep -qF "$ps_line" "$f" || { echo "$f lacks the install.ps1 one-liner"; exit 1; }
+          done
+      - name: Versions agree
+        run: |
+          v=$(sed -n 's/^VERSION=//p' install.sh)
+          grep -q "export const VERSION = \"$v\";" mods/Office/self.js || { echo "self.js VERSION isn't $v"; exit 1; }
+          grep -q "\"version\": \"$v\"" mods/Office/mod.json || { echo "mod.json version isn't $v"; exit 1; }
+          grep -q "\$OfficeVersion = \"$v\"" install.ps1 || { echo "install.ps1 version isn't $v"; exit 1; }
+          grep -q "^## $v " CHANGELOG.md || { echo "CHANGELOG.md has no section for $v"; exit 1; }
+      - name: Links in the documents resolve
+        run: |
+          python3 - <<'PY'
+          import os, re, sys, urllib.request
+          bad = []
+          for doc in ("README.md", "RECIPE.md", "CHANGELOG.md", "SECURITY.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md"):
+              text = open(doc, encoding="utf-8").read()
+              links = re.findall(r"\]\(([^)\s]+)\)", text) + re.findall(r'(?:href|src)="([^"]+)"', text)
+              for link in links:
+                  target = link.split("#")[0]
+                  if not target or target.startswith("mailto:"):
+                      continue
+                  if target.startswith("http"):
+                      try:
+                          req = urllib.request.Request(target, method="HEAD", headers={"User-Agent": "docs-check"})
+                          urllib.request.urlopen(req, timeout=20)
+                      except Exception as e:
+                          # a repository that is not published yet, or a site that refuses HEAD, is not a broken link
+                          if getattr(e, "code", 0) in (404, 410):
+                              bad.append(f"{doc}: {link} -> {e}")
+                  elif not os.path.exists(target):
+                      bad.append(f"{doc}: {link} does not exist")
+          if bad:
+              print("\n".join(bad)); sys.exit(1)
+          PY

@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "title": "Office",
+  "version": "1.0.0",
+  "overlay": { "kind": "dialog", "width": 0.92, "height": 0.9 },
+  "palette": [
+    { "title": "Office: open for this space", "command": "tab.new", "args": { "mod": "Office", "name": "Office" }, "words": "agents office who is doing what status" },
+    { "title": "Office: look over this space", "command": "mod.open", "args": { "name": "Office" }, "words": "agents office peek" },
+    { "title": "Office: demo space", "command": "tab.new", "args": { "mod": "Office", "name": "Office demo", "props": { "source": "space", "demo": true } }, "words": "office demo preview" }
+  ]
+}

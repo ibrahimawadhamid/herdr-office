@@ -1,0 +1,45 @@
+name: release
+
+# Pushing a signed tag like v1.0.0 publishes a GitHub release whose notes are that version's section of
+# CHANGELOG.md, after checking that the tag is signed and that the tag, the mod and both installers
+# agree on the version.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag is signed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          type=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.type)
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
+          [ "$type" = tag ] || { echo "$GITHUB_REF_NAME is a lightweight tag; releases need a signed, annotated tag"; exit 1; }
+          verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .verification.verified)
+          [ "$verified" = true ] || { echo "$GITHUB_REF_NAME is not a verified signed tag"; exit 1; }
+      - name: Versions agree
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -q "export const VERSION = \"$v\";" mods/Office/self.js || { echo "self.js VERSION isn't $v"; exit 1; }
+          grep -q "\"version\": \"$v\"" mods/Office/mod.json || { echo "mod.json version isn't $v"; exit 1; }
+          grep -q "^VERSION=$v\$" install.sh || { echo "install.sh VERSION isn't $v"; exit 1; }
+          grep -q "\$OfficeVersion = \"$v\"" install.ps1 || { echo "install.ps1 version isn't $v"; exit 1; }
+          grep -q "^## $v " CHANGELOG.md || { echo "CHANGELOG.md has no section for $v"; exit 1; }
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '$0 ~ "^## " v " " {on=1; next} /^## / {on=0} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; leaving it as it is."
+          else
+            gh release create "$GITHUB_REF_NAME" --title "Office $v" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          fi

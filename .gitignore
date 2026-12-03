@@ -1,0 +1,6 @@
+# macOS debris: never commit it.
+._*
+.DS_Store
+# Written by Herdr into checked or installed copies.
+mods/*/jsconfig.json
+mods/*/*.d.ts
