@@ -19,7 +19,7 @@
 # copied), 2 bad option.
 set -eu
 
-VERSION=1.0.0
+VERSION=1.1.0
 REPO=ibrahimawadhamid/herdr-office
 MARK="Office for Herdr"
 

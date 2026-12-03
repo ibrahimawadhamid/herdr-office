@@ -32,15 +32,19 @@ The mod fills its pane (a tab, or a dialog over the window). Top to bottom:
    The plan is laid out by trying every way to cut the rooms into one to five rows and keeping the one that scales biggest.
 3. **People.** 24-px sprites on a grid 1.4 times the furniture grid, stable per agent: skin, hair and hairstyle come from a hash of the address, the shirt from the project's colour. Four facings, a walking loop, a typing loop. Helpers (sub-agents) are drawn smaller and stand beside the agent that started them; an agent with helpers wears a small star.
 4. **Tags.** Above each head: an activity badge (code, done, error, blocked, idle) in a status-coloured ring, a name tag, and a text bubble when there is room. Bubbles never cover each other or a room's name plate; hovering a person shows the full line.
-5. **Panel** (a "Hide panel" / "Show panel" button in the header; open by default on a wide pane, the only view on a very small one): every agent with its time in that state, those who need you first, then the status changes seen while the view was open. Clicking a person opens a card with a "Go to terminal" button and a "Peek" button; clicking a room lists who is in it.
-6. **Footer credit**: a small clickable line "Made with ❤️ by Ibrahim Awad" that opens the repository page.
+5. **All spaces** (palette entry "Office: all spaces", or the `view: "spaces"` prop): a header ("All spaces", a pulsing red "N need you in M spaces" or "Nobody needs you", totals by state, "X agents in Y spaces") and one card per space: name, machine when not this one, "in front" on the active space, red "N need you" with the names (the privacy filter applies; a filtered name shows as "An agent"), one dot per agent, counts by state, and a "Go to this space" button (`space.select`). Spaces that need you come first, then spaces with an error, then Herdr's own order. Clicking a card shows that space's office in the same view, with "All spaces" in its header to come back. Many spaces wrap and the body scrolls; under 380 wide or 230 high each space is one line.
+6. **Zoom.** Four header buttons: Floor (the whole plan), Room (the clicked room, else the selected agent's, else the busiest), Desk (the selected agent's desk, following them as they walk) and Badges (one small badge per agent, waiting ones first). The camera changes only position and size, smoothly. A space with more than 30 agents opens on Badges until a level is picked; Desk with nobody selected picks the first agent waiting for you. Hidden under 520 px wide. Nothing is stored and there is no prop or palette entry for it.
+7. **Needs you strip, timers and toast.** Under the header, every agent waiting for you, longest wait first (up to six, then "+N more"); a red chip beside the head of a waiting agent shows its wait by the minute ("9 min", "1 h 5 min"). When an agent newly becomes blocked (not those already waiting when the view opened) a quiet card appears in the top right and fades after nine seconds. A click goes to the terminal; nothing is typed. Space mode only, nothing written to disk.
+8. **Replay.** A "Replay" bar at the top goes back through up to the last hour of what the view has seen; drag it or click the track, "Live" returns to now. Each agent row in the panel has a small chart of the same history (resting, working, waiting for you). The history is kept in memory only, per window, and is lost when the view closes; it stores the same shortened, filtered lines the view already shows. It appears after 30 seconds and follows one space.
+9. **Panel** (a "Hide panel" / "Show panel" button in the header; open by default on a wide pane, the only view on a very small one): every agent with its time in that state, those who need you first, then the status changes seen while the view was open. Clicking a person opens a card with a "Go to terminal" button and a "Peek" button; clicking a room lists who is in it.
+10. **Footer credit**: a small clickable line "Made with ❤️ by Ibrahim Awad" that opens the repository page.
 
 While the view starts it says "Opening the office". The header chip reads "Nobody needs you" when no one waits. A space with no agents shows "No agents in this space yet. Start one in a tab and it walks in."; with no space to show it says "No space to show yet."
 
 ## How it behaves
 
 - **Which space.** The `space` prop (id or name) wins. Without it: when opened as a dialog over the window, the space in front; otherwise the only space holding an Office pane, else the space in front, else the one stored last time (`localStorage` key `space`), else the active space.
-- **Who is shown.** The agents of that space (terminals that report a status to Herdr) plus their sub-agents: terminals with a parent that is already shown, a state, and no pane of their own, up to three levels deep. Plain shells are not shown. A tab with a single agent names the person after the tab; with several, after the pane, then the terminal, then the title.
+- **Who is shown.** The agents of that space (terminals that report a status to Herdr) plus their sub-agents: terminals with a parent that is already shown, a state, and no pane of their own, up to three levels deep. Plain shells (panes that report no agent status) are shown only on request, with the `shells` prop or the "Show shells" button, as quieter characters named after their pane or tab, with the terminal's title as their line; they have no state, so they are not counted. Where Herdr names an agent's program, that name is shown on the name tag, in the panel row and in a "Kind" row on the card; where it does not, nothing is shown. A tab with a single agent names the person after the tab; with several, after the pane, then the terminal, then the title.
 - **Status to place.**
   - `blocked`: "Waiting for you" room, badge pulsing, line "Waiting for you: <last thing it said>".
   - `error`: slumped under a storm cloud, "Hit an error, needs a look".
@@ -64,6 +68,11 @@ A Herdr mod: ES modules for the app's gpui-kit (QuickJS on the UI thread). No np
 | `mod.json` | The manifest (below) |
 | `self.js` | `VERSION`, the folder name `SELF`, the sprite folder `S` |
 | `main.js` | The view: starts with the comment "Office for Herdr." (the installers recognise their own copy by it); props, state, one-second tick, header, stage, cards, panel, footer credit, and a `checking()` branch that draws every pose and state for `herdr-app check` |
+| `building.js` | The all-spaces view: `floors` (the data: spaces joined with their agents), `floorsView` (the cards), `attachSpaces` (the few hooks `main.js` calls), `demoBuilding` (the demo's neighbours) |
+| `zoom.js` | The zoom levels (Floor, Room, Desk, Badges), the smooth camera and the badge wall |
+| `needs.js` | The needs-you strip, the wait chips and the toast |
+| `history.js` | What the view has seen, in memory only (the last hour): the data of the replay bar and the sparklines |
+| `replay.js` | The replay bar and the panel's small charts |
 | `space.js` | `SpaceBoard`: reads the space, finds sub-agents, calls `hc get` / `hc read`, builds the snapshot the view draws; `scrub`, `lastSaid`, `placeOf`; `demoSource()` |
 | `office.js` | The floor plan: room sizes from the head count, row partitions, desks, spots, walking routes, in world units |
 | `sim.js` | Where each person is and is going, with short-lived effects; decides targets and timings only |
@@ -78,19 +87,20 @@ A Herdr mod: ES modules for the app's gpui-kit (QuickJS on the UI thread). No np
 {
   "place": "none",
   "title": "Office",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "overlay": { "kind": "dialog", "width": 0.92, "height": 0.9 },
   "palette": [
     { "title": "Office: open for this space", "command": "tab.new", "args": { "mod": "Office", "name": "Office" }, "words": "agents office who is doing what status" },
     { "title": "Office: look over this space", "command": "mod.open", "args": { "name": "Office" }, "words": "agents office peek" },
+    { "title": "Office: all spaces", "command": "tab.new", "args": { "mod": "Office", "name": "All spaces", "props": { "view": "spaces" } }, "words": "agents office every space overview who needs me waiting" },
     { "title": "Office: demo space", "command": "tab.new", "args": { "mod": "Office", "name": "Office demo", "props": { "source": "space", "demo": true } }, "words": "office demo preview" }
   ]
 }
 ```
 
-Props (all optional): `space` (id or name of the space to show), `source` (`"space"`, the only value), `demo` (`true` for the invented space).
+Props (all optional): `space` (id or name of the space to show), `view` (`"spaces"` for the all-spaces view), `source` (`"space"`, the only value), `shells` (`true` to show plain terminals from the start), `demo` (`true` for the invented space, which has seven invented neighbour spaces for the all-spaces view).
 
-Herdr calls used: `spaces()`, `agents()`, `terminals()`, `panes()`, `focused()`, `settings()`, `theme()`, `hc([...])`, `run(command, args)` with `pane.focus`, `agent.focus`, `terminal.peek`, `localStorage`, and gpui-kit's `transition` and `loop`. Needs a Herdr app with mod panes (`tab.new` with `mod`) and native motion; tested on 0.1.18.
+Herdr calls used: `spaces()`, `agents()`, `terminals()`, `panes()`, `focused()`, `settings()`, `theme()`, `hc([...])`, `run(command, args)` with `pane.focus`, `agent.focus`, `terminal.peek`, `localStorage`, and gpui-kit's `transition` and `loop`. Needs a Herdr app with mod panes (`tab.new` with `mod`) and native motion; checked by the app itself on 0.1.16 and the newest.
 
 ## Watch out
 
@@ -102,7 +112,7 @@ Herdr calls used: `spaces()`, `agents()`, `terminals()`, `panes()`, `focused()`,
 - **Bubbles.** Lay them out so none covers another bubble, a name plate or a label; hovering a person shows the full line. Cut lines to about 110 characters.
 - **Stable looks.** Skin, hair and style depend only on the agent's address, so a person never changes looks between updates.
 - **Pixel art stays crisp.** Snap world units to whole stage pixels; people use their own, larger grid (1.4 times).
-- **The version lives in four places** that must agree: `self.js` (`export const VERSION = "1.0.0";`), `mod.json`, `install.sh` (`VERSION=1.0.0`), `install.ps1` (`$OfficeVersion = "1.0.0"`), and the heading in `CHANGELOG.md`.
+- **The version lives in five places** that must agree: `self.js` (`export const VERSION = "1.1.0";`), `mod.json`, `install.sh` (`VERSION=1.1.0`), `install.ps1` (`$OfficeVersion = "1.1.0"`), and the heading in `CHANGELOG.md`.
 - **Sentence case** in everything the person reads. Demo and test data use made-up names only.
 - **A filter can miss things.** Say so in the README; do not promise a screenshot is safe.
 
@@ -111,10 +121,16 @@ Herdr calls used: `spaces()`, `agents()`, `terminals()`, `panes()`, `focused()`,
 - `herdr-app check "mods/Office"` passes.
 - `mod.open {name: "Office"}` opens a dialog over the window showing the space in front, with its agents as people.
 - `tab.new {mod: "Office"}` opens a tab that shows the space it lives in; with props `{space: "<id>"}` it shows that space.
-- The palette lists the three entries "Office: open for this space", "Office: look over this space" and "Office: demo space", and the last opens an invented space of twelve agents and two helpers with no agents running.
+- The palette lists the four entries "Office: open for this space", "Office: look over this space", "Office: all spaces" and "Office: demo space", and the last opens an invented space of twelve agents and two helpers with no agents running.
 - An agent reporting `blocked` stands in the "Waiting for you" room with a pulsing red badge, the header says "1 needs you", and its bubble quotes its last line; one reporting `done` is in the break area; one reporting `error` sits under a storm cloud; one reporting `working` is at a desk.
 - An agent that started a helper wears a star, and the helper is drawn smaller beside it.
 - A line containing "password" is not shown at all; one with an email shows `[email]`; a 200-character line is cut to 110 characters.
+- `tab.new {mod: "Office", props: {view: "spaces"}}` shows every space as a card, spaces where someone waits first and marked red; clicking a card shows that space's office and "All spaces" returns; with the demo, seven neighbours are shown.
+- With `shells: true` (or "Show shells"), a plain terminal appears as a quiet character named after its pane or tab, and is not counted as working, finished or resting.
+- An agent that waits for you appears in the strip under the header with a wait timer; a newly waiting agent raises a toast that fades after nine seconds.
+- After a minute the replay bar goes back through what the view has seen, and "Live" returns to now; nothing is written to disk.
+- At 380 by 230 pixels, and at 520 pixels wide, the header wraps or shortens instead of clipping.
+- The four zoom buttons switch between the whole plan, one room, one desk and a badge wall; a space with more than 30 agents opens on the badges.
 - Clicking a person opens a card; "Go to terminal" focuses that terminal; "Peek" peeks it.
 - With more than six project folders, the five busiest have their own room and the rest share "Other projects".
 - The stage scales to a narrow pane and to a wide one without scrolling; zoom 67% changes the size, not the layout.

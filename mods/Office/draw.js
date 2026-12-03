@@ -180,6 +180,7 @@ export function drawBody(G0, a, m, mark, t) {
   const at = place(G, a), c = at.c;
   let wrap = div().id(`vo-b-${a.id}`).absolute().left(at.left).top(at.top).w(c).h(c)
     .transition("left", at.policy).transition("top", at.policy);
+  if (m.shell) wrap = wrap.opacity(0.6);      // a plain shell: a quiet character
   if (mark) wrap = wrap.child(div().absolute().left(U(2)).top(U(18.5)).w(U(20)).h(U(7)).rounded_full().border_2().border_color(mark === "sel" ? t.accent : OFFICE.gold).bg(alpha(mark === "sel" ? t.accent : OFFICE.gold, 0.25)).loop("opacity", { from: 0.45, to: 1, period: 900 }));
   if (st.storm) wrap = wrap.child(div().absolute().left(U(1)).top(U(1)).w(U(22)).h(U(23)).rounded(U(5)).bg("#e5484d").loop("opacity", { from: 0.12, to: 0.55, period: 1100 }));
   if (st.legs) {
@@ -246,6 +247,7 @@ export function layoutBubbles(G, actors, memberOf, snap, size, plates, focus) {
     const badge = { x: cx - B / 2, y: head - B - 1, w: B, h: B, own: a.id };
     const tag = { x: cx - 26, y: at.top + at.c - (st.legs ? 0 : G.V(1.5)), w: 52, h: 13, own: a.id };
     fixed.push(badge, tag);
+    if (m.act === "needs" && snap.mode === "space") fixed.push({ x: badge.x + badge.w + 2, y: badge.y, w: 46, h: badge.h, own: null });   // the wait timer
     info.push({ a, m, badge, cx });
   }
   const rank = (x) => (focus.has(x.a.id) ? 0 : ALARM.includes(x.m.act) ? 1 : x.a.moving || x.a.small ? 3 : 2);
@@ -298,6 +300,7 @@ export function drawTag(G0, a, m, t, opts) {
   let wrap = div().id(`vo-t-${a.id}`).absolute().left(at.left).top(at.top).w(c).h(c)
     .transition("left", at.policy).transition("top", at.policy)
     .cursor_pointer()
+    .when(!!m.shell, (el) => el.opacity(0.7))
     .on_click((_e, cx) => { cx.stop_propagation(); opts.onSelect(a.id, cx); })
     .on_hover((hovered, cx) => opts.onHover(a.id, hovered, cx));
   const NW = 150;
@@ -306,7 +309,8 @@ export function drawTag(G0, a, m, t, opts) {
     .child(h_flex().h(13).px(4).gap(2).items_center().rounded(3).bg(alpha(lk.shirt, 0.94)).border_1().border_color(mark ? OFFICE.gold : alpha("#000000", 0.35))
       .text_size(9.5).font_semibold().text_color(inkOn(lk.shirt)).whitespace_nowrap()
       .when(!!mark, (el) => el.child(image(`${S}${mark}.svg`).w(8).h(lk.crown ? 5 : 7).flex_none()))
-      .child(opts.compact ? clip(m.name, 6) : m.name)));
+      .child(opts.compact ? clip(m.name, 6) : m.name)
+      .when(!!m.kind && !opts.compact, (el) => el.child(div().text_size(8.5).text_color(alpha(inkOn(lk.shirt), 0.75)).child(m.kind.short)))));
   // the activity badge: what they are doing, readable from across the room
   const act = a.leaving ? "walk" : a.moving ? "walk" : m.act;
   const tone = a.moving ? t.muted : toneOf(m, t);
@@ -321,6 +325,7 @@ export function drawTag(G0, a, m, t, opts) {
     wrap = wrap.child(div().absolute().left(Math.round((c - B) / 2) - 5).top(head - B - 6).size(B + 10).rounded_full().border_2().border_color("#e5484d").loop("opacity", { from: 0, to: 0.9, period: 800 }));
   }
   wrap = wrap.child(badge);
+  if (opts.wait) wrap = wrap.child(div().absolute().left(Math.round((c + B) / 2) + 2).top(head - B - 1).h(B).px(5).flex().items_center().rounded(B / 2).bg("#e5484d").text_color("#ffffff").text_size(9.5).font_bold().whitespace_nowrap().child(opts.wait));
   const b = opts.bubble;
   if (b) {
     wrap = wrap.child(div().absolute().left(b.x - at.left).top(b.y - at.top).w(b.w).h(b.h).px(6).rounded(8).flex().items_center()

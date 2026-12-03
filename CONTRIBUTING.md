@@ -23,7 +23,7 @@ easy to review and keeps Office quiet, private and fast for everyone who install
    update.
 5. **Native.** Use `theme()` colors for the interface (fixed colors only inside the pixel scene), write
    sizes at zoom 1, and animate only what Herdr animates natively.
-6. **Compatible.** It must load on Herdr 0.1.18 and later. Guard newer APIs.
+6. **Compatible.** It must load on Herdr 0.1.16 and later. Guard newer APIs.
 
 ## Working on the mod
 

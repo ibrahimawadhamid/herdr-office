@@ -24,7 +24,7 @@ param(
   [string]$Url = ""
 )
 $ErrorActionPreference = "Stop"
-$OfficeVersion = "1.0.0"
+$OfficeVersion = "1.1.0"
 $Repo = "ibrahimawadhamid/herdr-office"
 $Marker = "Office for Herdr"
 

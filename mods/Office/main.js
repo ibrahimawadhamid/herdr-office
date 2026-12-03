@@ -6,6 +6,7 @@
 // Props (all optional):
 //   space    the space to show, by id or name (default: the space this pane was opened in)
 //   demo     true: an invented space, no agents needed
+//   view     "spaces": open on every space at a glance; choosing a space shows its office
 // It costs no tokens and never writes to a session. See README.md.
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -17,6 +18,11 @@ import { Sim } from "./sim.js";
 import { geometry, plateRects, layoutBubbles, drawBuilding, drawDesks, drawOver, drawBody, drawTag, drawFlashes, drawEffects, drawMood, drawParty, stance } from "./draw.js";
 import { teamColor, roomName, alpha, inkOn } from "./palette.js";
 import { actLine, eventLine, fmtTokens, fmtSpan, clock, clip, eventKey, ACT_ICON } from "./text.js";
+import { Camera, goalFor, levelOf, wallView, zoomControl } from "./zoom.js";
+import { History, replaySnap } from "./history.js";
+import { replayBar, sparkline } from "./replay.js";
+import { needsStrip, needsToast, needsWait, needsNote, needsTick, needsCheck } from "./needs.js";
+import { attachSpaces, spacesTick, spacesButton, spacesView, spacesCheck } from "./building.js";
 
 const NAME = SELF;
 const PANEL_W = 310;
@@ -43,10 +49,13 @@ export default class Office extends View {
     this.state = "starting";
     this.found = [];
     this.current = null;
-    this.ui = { panel: null, sel: null, room: null, hover: null, hi: null, summary: true, open: { needs: true, crew: true, feed: true } };
+    this.ui = { shells: !!this.p.shells, panel: null, sel: null, room: null, hover: null, hi: null, summary: true, at: null, zoom: null, open: { needs: true, crew: true, feed: true } };
+    this.hist = new History();
+    this.cam = new Camera();
     if (checking()) {
       // `herdr-app check` draws one frame: give it a full office so every element kind is validated.
       this.board = new SpaceBoard(null, NAME, demoSource());
+      this.board.shells = true;
       this.board.snapshot(Date.now() / 1000 - 5);
       this.state = "live";
       this.size = { width: 1280, height: 800 };
@@ -63,6 +72,7 @@ export default class Office extends View {
 
   // ---------------------------------------------------------------- finding and reading the board
   async open(cx) {
+    attachSpaces(this);          // every space at a glance (building.js)
     const p = this.p;
     let board = false;
     if (!board) {
@@ -98,7 +108,8 @@ export default class Office extends View {
 
   useSpace(space, cx, demo = false) {
     this.reset();
-    this.board = new SpaceBoard(space, NAME, demo ? demoSource() : undefined);
+    this.board = new SpaceBoard(space, NAME, demo ? demoSource(this.p.crowd) : undefined);
+    this.board.shells = this.ui.shells;
     this.current = this.board.dir;
     this.state = "live";
     this.ingest(Date.now());
@@ -108,6 +119,7 @@ export default class Office extends View {
 
   reset() {
     this.gen++;
+    this.needs = null;           // toasts and who was waiting belong to the space just left
     this.seen = null;
     this.snap = null;
     this.sig = "";
@@ -124,6 +136,8 @@ export default class Office extends View {
   second(cx) {
     this.sec++;
     const visible = this.shown();
+    spacesTick(this, cx, visible);
+    needsTick(this, cx, visible);
     if (!visible && this.sec % 5) return;
     if (!this.board) return;
     if (this.board instanceof SpaceBoard) {
@@ -140,7 +154,9 @@ export default class Office extends View {
   /** Raw files -> snapshot -> cast. Returns true when the picture changed. */
   ingest(now) {
     if (!this.board?.ready) return false;
-    const snap = this.board.snapshot(now / 1000);
+    const live = this.board.snapshot(now / 1000);
+    this.hist.record(now / 1000, live);
+    const snap = replaySnap(live, this.hist, this.ui.at);
     const first = this.seen === null;
     let fresh = [];
     if (first) this.seen = new Set(snap.events.map(eventKey));
@@ -151,12 +167,13 @@ export default class Office extends View {
     }
     const parts = [snap.status, snap.info.phase, snap.info.milestone, snap.info.title, snap.spent, snap.budget,
       snap.events.length, snap.tasks.map((t) => [t.id, t.status, t.owner, t.title, t.reviewer]), Math.floor((snap.elapsed ?? 0) / 60), snap.report,
-      snap.mode === "space" ? Math.floor(now / 60000) : 0,
-      Object.values(snap.members).map((m) => [m.id, m.act, m.note, m.peer, m.status, m.tokens, m.task?.id, m.line, m.name, m.subtasks?.length])];
+      snap.mode === "space" ? Math.floor(now / 60000) : 0, this.ui.at,
+      Object.values(snap.members).map((m) => [m.id, m.act, m.note, m.peer, m.status, m.tokens, m.task?.id, m.line, m.name, m.subtasks?.length, m.kind?.key])];
     const sig = JSON.stringify(parts);
     if (sig === this.sig && !fresh.length) return false;
     this.sig = sig;
     this.snap = snap;
+    needsNote(this, snap, now);
     if (this.ui.sel && !snap.members[this.ui.sel]) this.ui.sel = null;
     this.layout(now);
     if (this.office) {
@@ -165,6 +182,24 @@ export default class Office extends View {
       for (const e of fresh.slice(-12)) this.sim.event(e, now);
     }
     return true;
+  }
+
+  /** Picks a zoom level. The desk level needs somebody: the one selected, else the first who waits for the user, else the first. */
+  zoomTo(level, cx) {
+    this.ui.zoom = level;
+    if (level === "desk" && (!this.ui.sel || !this.snap?.members[this.ui.sel])) {
+      const mem = Object.values(this.snap?.members ?? {}).filter((m) => !m.helperOf);
+      this.ui.sel = (mem.find((m) => m.act === "needs") ?? mem[0])?.id ?? null;
+    }
+    cx.notify();
+  }
+
+  /** Shows the space as it was at `at` (seconds), or live when null. Events are re-seeded so nothing replays as news. */
+  replayTo(at, cx) {
+    if (at === this.ui.at) return;
+    this.ui.at = at; this.seen = null; this.sig = "";
+    this.ingest(Date.now());
+    cx.notify();
   }
 
   /** (Re)builds the floor plan when the stage size, the teams or the head counts change. */
@@ -204,9 +239,10 @@ export default class Office extends View {
 
   frame(cx) {
     if (!this.office) return;
-    if (!this.shown()) { this.away = true; return; }
+    if (!this.shown() || this.all?.on) { this.away = true; return; }          // also while every space at a glance covers the office
     if (this.away) { this.away = false; this.sim.settle(); cx.notify(); return; }
-    if (this.sim.tick(Date.now())) cx.notify();
+    const moved = this.cam.step();
+    if (this.sim.tick(Date.now()) || moved) cx.notify();
   }
 
   // ---------------------------------------------------------------- drawing
@@ -219,23 +255,27 @@ export default class Office extends View {
         if (!this.size || Math.abs(s.width - this.size.width) > 1 || Math.abs(s.height - this.size.height) > 1) { this.size = s; cx.notify(); }
       });
     if (this.state !== "live" || !this.snap) return root.child(this.emptyState(t, this.state));
+    if (this.all?.on) return root.children(spacesView(this, t));
     // The check draws one frame: also draw the screens, cards and poses that frame would not contain.
     if (checking()) {
       // and the space mode: header, panel and agent cards from an invented space
       const keep = this.snap;
       const sb = new SpaceBoard(null, NAME, demoSource());
+      sb.shells = true;
       sb.snapshot(Date.now() / 1000 - 5);
       this.snap = sb.snapshot(Date.now() / 1000);
       try {
-        root.child(div().w(0).h(0).overflow_hidden().children([this.emptyState(t, "starting"), this.header(t, false, true), this.panel(t, true), ...Object.values(this.snap.members).slice(0, 14).map((x) => this.memberCard(t, x)), this.roomCard(t, "waiting")]));
+        root.child(div().w(0).h(0).overflow_hidden().children([this.emptyState(t, "starting"), this.header(t, false, true), this.panel(t, true), ...Object.values(this.snap.members).slice(0, 17).map((x) => this.memberCard(t, x)), this.roomCard(t, "waiting"), wallView(t, this.snap, this.ui, Date.now() / 1000, this.stage ?? { width: 400, height: 300 }, () => {})]));
+        root.child(div().w(0).h(0).overflow_hidden().children(needsCheck(this, t)));
       } finally { this.snap = keep; }
+      root.child(div().w(0).h(0).overflow_hidden().children(spacesCheck(this, t)));
     }
     const wide = (this.size?.width ?? 1000) >= 820;
     const panel = this.ui.panel ?? wide;
     const tiny = this.size && (this.size.width < 380 || this.size.height < 230);
     const body = div().flex().flex_row().flex_1().w_full().min_h(0);
     if (tiny) return root.child(this.header(t, true)).child(body.child(this.panel(t, true)));
-    return root.child(this.header(t, false, panel))
+    return root.child(this.header(t, false, panel)).children(needsStrip(this, t))
       .child(body.child(this.stageView(t, zoom)).when(panel, (el) => el.child(this.panel(t, false))));
   }
 
@@ -266,10 +306,11 @@ export default class Office extends View {
   /** Space mode: the space, how many are in each state, and how many need the owner. */
   spaceHeader(t, tiny, panelOpen) {
     const s = this.snap, y = s.tally;
-    const total = Object.values(s.members).filter((m) => !m.helperOf).length;
-    const helpers = Object.values(s.members).length - total;
-    const label = (text) => div().text_size(11).text_color(t.muted).flex_none().child(text);
-    let bar = h_flex().id("vo-header").w_full().flex_none().flex_wrap().items_center().gap(10).px(12).py(6).bg(t.chrome).border_b_1().border_color(t.border)
+    const total = Object.values(s.members).filter((m) => !m.helperOf && !m.shell).length;
+    const helpers = Object.values(s.members).filter((m) => m.helperOf).length;
+    const narrow = tiny || (this.size?.width ?? 1000) < 520;      // small pane: shorter words, nothing clipped
+    const label = (text) => div().text_size(11).text_color(t.muted).flex_none().whitespace_nowrap().child(text);
+    let bar = h_flex().id("vo-header").w_full().flex_none().flex_wrap().items_center().gap(narrow ? 6 : 10).px(narrow ? 8 : 12).py(narrow ? 4 : 6).bg(t.chrome).border_b_1().border_color(t.border)
       .child(h_flex().gap(6).items_center().flex_none()
         .child(div().size(9).rounded_full().bg(y.blocked ? t.blocked : y.working ? t.working : t.idle).when(y.blocked > 0 || y.working > 0, (el) => el.loop("opacity", { from: 0.35, to: 1, period: y.blocked ? 700 : 1400 })))
         .child(div().id("vo-space-name").text_size(14).font_semibold().max_w(tiny ? 180 : 360).truncate().cursor_pointer().tooltip("Click to show another space")
@@ -280,13 +321,16 @@ export default class Office extends View {
       .tooltip(Object.values(s.members).filter((m) => m.act === "needs").map((m) => `${m.name}: ${m.line}`).join("\n"))
       .loop("opacity", { from: 0.65, to: 1, period: 900 }).child(`${y.blocked} ${y.blocked === 1 ? "needs" : "need"} you`));
     else bar = bar.child(this.chip(t, "Nobody needs you", t.done));
-    bar = bar.child(h_flex().gap(5).items_center().flex_none().child(label("Agents"))
+    bar = bar.child(h_flex().gap(5).items_center().flex_wrap().min_w(0).when(!narrow, (el) => el.child(label("Agents")))
       .child(this.chip(t, `${y.working} working`, t.working))
       .when(y.done > 0, (el) => el.child(this.chip(t, `${y.done} finished`, t.done)))
       .when(y.idle > 0, (el) => el.child(this.chip(t, `${y.idle} resting`, t.idle)))
       .when(y.error > 0, (el) => el.child(this.chip(t, `${y.error} with an error`, t.blocked, true)))
-      .child(label(`${total} in ${s.space?.tabs ?? 0} tabs${helpers ? ` · ${helpers} helpers` : ""}`)));
-    if (!tiny) bar = bar.child(div().flex_1()).child(this.button(t, "vo-toggle", panelOpen ? "Hide panel" : "Show panel", (cx) => { this.ui.panel = !panelOpen; cx.notify(); }));
+      .child(label(narrow ? `${total}${helpers ? `+${helpers}` : ""}` : `${total} in ${s.space?.tabs ?? 0} tabs${helpers ? ` · ${helpers} helpers` : ""}${s.shells ? ` · ${s.shells} shells` : ""}`)));
+    if (!tiny) bar = bar.child(div().flex_1()).child(this.button(t, "vo-shells", narrow ? `Shells${s.shells ? ` ${s.shells}` : ""}` : this.ui.shells ? "Hide shells" : "Show shells", (cx) => { this.ui.shells = !this.ui.shells; if (this.board) this.board.shells = this.ui.shells; this.ingest(Date.now()); cx.notify(); }, narrow && this.ui.shells))
+      .child(this.button(t, "vo-toggle", narrow ? "Panel" : panelOpen ? "Hide panel" : "Show panel", (cx) => { this.ui.panel = !panelOpen; cx.notify(); }, narrow && panelOpen));
+    if (!tiny && (this.size?.width ?? 1000) >= 520) bar = bar.child(zoomControl(t, this.ui, s, (level, cx) => this.zoomTo(level, cx)));
+    bar = bar.child(spacesButton(this, t));
     if (this.ui.pick && !tiny) {
       let all = [];
       try { all = spaces(); } catch { all = []; }
@@ -321,7 +365,8 @@ export default class Office extends View {
           cx.notify();
         }
       });
-    const o = this.office, snap = this.snap, sim = this.sim;
+    const snap = this.snap, sim = this.sim;
+    const o = this.office && this.stage ? this.cam.view(this.office, goalFor(this.office, this.stage, this.ui, snap, sim)) : this.office;
     if (!o || !this.stage) return stage;
     const G = geometry(o, zoom);
     const counts = {};
@@ -352,15 +397,19 @@ export default class Office extends View {
       .children(drawOver(G, o))
       .children(drawMood(G, o, snap, t, this.stage))
       .children(tagOrder.map((a) => drawTag(G, a, ghost(a), t, {
-        compact, onSelect: select, onHover: hover, bubble: bubbles.get(a.id),
+        compact, onSelect: select, onHover: hover, bubble: bubbles.get(a.id), wait: needsWait(this, a.id),
         star: sim.effects.find((e) => e.kind === "star" && e.who === a.id)?.text,
       })))
       .children(drawEffects(G, o, sim, t, this.stage));
+    if (snap.mode === "space" && levelOf(this.ui, snap) === "wall") stage = stage.child(wallView(t, snap, this.ui, Date.now() / 1000, this.stage, (id, cx) => { this.ui.sel = this.ui.sel === id ? null : id; this.ui.room = null; cx.notify(); }));
+    const bar = snap.mode === "space" ? replayBar(t, this.hist, this.ui, Date.now() / 1000, this.stage.width, (at, cx) => this.replayTo(at, cx), checking()) : null;
+    if (bar) stage = stage.child(bar);
     if (snap.mode === "space" && actors.length === 0) {
       stage = stage.child(h_flex().absolute().left(0).w(this.stage.width).bottom(14).justify_center()
         .child(div().px(12).h(24).flex().items_center().rounded(12).bg(t.popover).border_1().border_color(t.border).text_size(12).text_color(t.muted).whitespace_nowrap()
           .child(snap.space ? "No agents in this space yet. Start one in a tab and it walks in." : "No space to show yet.")));
     }
+    stage = stage.children(needsToast(this, t, this.stage));
     if (checking()) stage = stage.children(this.gallery(G, t));
     // floating cards: one person, one room, or the end summary
     const sel = this.ui.sel && snap.members[this.ui.sel];
@@ -428,14 +477,15 @@ export default class Office extends View {
     }
     return this.cardBox(t, m.act === "needs" || m.act === "error" ? t.blocked : teamColor(m.team), m.name, boss ? `helper of ${boss}` : m.role, (cx) => { this.ui.sel = null; cx.notify(); })
       .child(v_flex().id(`vo-card-${m.id}`).w_full().p(10).gap(4).overflow_y_scrollbar()
-        .child(this.row(t, "Status", `${word} for ${fmtSpan(now - m.since)}`, m.act === "needs" || m.act === "error" ? t.blocked : null))
+        .child(this.row(t, "Status", m.shell ? "Plain terminal, no agent" : `${word} for ${fmtSpan(now - m.since)}`, m.act === "needs" || m.act === "error" ? t.blocked : null))
+        .when(!!m.kind, (el) => el.child(this.row(t, "Kind", m.kind.label)))
         .child(this.row(t, "Now", m.line))
         .when(!!m.said && m.act !== "needs", (el) => el.child(this.row(t, "Last said", m.said)))
         .when(m.subtasks.length > 0, (el) => el.child(this.row(t, "Sub-tasks", m.subtasks.slice(0, 4).map((r) => `${r.title}${r.state === "working" ? "" : ` (${r.state})`}`).join(" · "))))
         .when(m.helpers.length > 0, (el) => el.child(this.row(t, "Helpers", m.helpers.map((h) => `${s.names[h] ?? h}${s.members[h] ? ` (${s.members[h].state})` : ""}`).join(", "))))
         .child(this.row(t, "Where", `${roomName(m.project)}${m.worktree ? ` · worktree ${m.worktree}` : ""}${m.ticket ? ` · ${m.ticket}` : ""}`))
         .child(this.row(t, "Herdr tab", m.tab ? `${s.space?.name ?? ""} / ${m.tab}` : boss ? `No tab: runs under ${boss}` : "Not on screen", m.tab ? null : t.dim))
-        .child(this.row(t, "Session", `${m.turns != null ? `${m.turns} turns` : "turns unknown"}${m.hired ? ` · started ${fmtSpan(now - m.hired)} ago` : ""} · ${m.role}`))
+        .when(!m.shell, (el) => el.child(this.row(t, "Session", `${m.turns != null ? `${m.turns} turns` : "turns unknown"}${m.hired ? ` · started ${fmtSpan(now - m.hired)} ago` : ""} · ${m.role}`)))
         .when(mine.length > 0, (el) => el.child(div().mt(4).text_size(10).font_semibold().text_color(t.dim).child("Seen while this view was open")).children(mine))
         .child(h_flex().w_full().mt(6).gap(6)
           .child(this.button(t, `vo-go-${m.id}`, "Go to terminal", () => run(m.helperOf ? "agent.focus" : "pane.focus", { terminal: m.term }), true))
@@ -504,14 +554,15 @@ export default class Office extends View {
           .child(div().w(4).h(14).rounded(2).flex_none().bg(teamColor(m.team)))
           .child(div().text_size(12).font_semibold().flex_none().child(m.name))
           .when(m.isHead || m.isLead, (el) => el.child(image(`${S}${m.isHead ? "p-crown" : "p-star"}.svg`).w(9).h(m.isHead ? 5 : 8).flex_none()))
-          .child(div().flex_1().min_w(0).text_size(11).text_color(t.muted).truncate().child(spaceMode ? (m.helperOf ? `helper of ${s.names[m.helperOf] ?? ""}` : [m.ticket, m.worktree ? "worktree" : roomName(m.project)].filter(Boolean).join(" · ")) : (m.title || m.role)))
+          .child(div().flex_1().min_w(0).text_size(11).text_color(t.muted).truncate().child(spaceMode ? (m.helperOf ? `helper of ${s.names[m.helperOf] ?? ""}` : [m.shell ? "shell" : m.kind?.label, m.ticket, m.worktree ? "worktree" : roomName(m.project)].filter(Boolean).join(" · ")) : (m.title || m.role)))
           .when(!spaceMode, (el) => el.child(div().w(34).h(4).rounded(2).flex_none().bg(t.raised).overflow_hidden().child(div().h_full().w(Math.round(34 * m.tokens / max)).bg(teamColor(m.team))))
             .child(div().w(30).text_size(10).text_color(t.dim).flex_none().child(fmtTokens(m.tokens))))
           .when(spaceMode, (el) => el.child(div().text_size(10).text_color(alarm(m) ? t.blocked : t.dim).flex_none().child(fmtSpan(now - m.since)))))
         .child(h_flex().w_full().gap(5).items_center().pl(10)
           .child(div().size(6).rounded_full().flex_none().bg(tone(m)))
           .child(image(`${S}i-${ACT_ICON[m.act] ?? "code"}.svg`).w(11).h(10).flex_none())
-          .child(div().flex_1().min_w(0).text_size(11).text_color(alarm(m) ? t.blocked : t.foreground).truncate().child(actLine(m, s))));
+          .child(div().flex_1().min_w(0).text_size(11).text_color(alarm(m) ? t.blocked : t.foreground).truncate().child(actLine(m, s)))
+          .when(spaceMode && (this.hist.span(now) >= 30 || checking()), (el) => el.child(sparkline(t, this.hist, m.id, now))));
     });
     const feed = [];
     for (let i = s.events.length - 1; i >= 0 && feed.length < 30; i--) {

@@ -41,6 +41,24 @@ jobs:
           mkdir -p "$RUNNER_TEMP/copy/mods"
           cp -R mods/Office "$RUNNER_TEMP/copy/mods/Office"
           herdr-app --version && herdr-app check "$RUNNER_TEMP/copy/mods/Office"
+      - name: Download Herdr floor version (Linux)
+        run: |
+          # The lowest supported Herdr (.github/herdr-floor.env), checked against the checksum kept in the repository.
+          set -eu
+          . ./.github/herdr-floor.env
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 180 -o "$RUNNER_TEMP/floor.tgz" "https://releases.herdr.dev/app/$HERDR_FLOOR/herdr-app-linux-x86_64.tar.gz" || { echo "DOWNLOAD FAILED: could not fetch Herdr $HERDR_FLOOR (not a failure of the mod)"; exit 1; }
+          [ "$(sha256sum "$RUNNER_TEMP/floor.tgz" | cut -d' ' -f1)" = "$HERDR_FLOOR_SHA256_LINUX_X86_64" ] || { echo "DOWNLOAD FAILED: the Herdr $HERDR_FLOOR download does not match the checksum kept in the repository"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/floor"
+          tar -xzf "$RUNNER_TEMP/floor.tgz" -C "$RUNNER_TEMP/floor"
+      - name: herdr-app check on the floor version (Linux)
+        run: |
+          set -eu
+          . ./.github/herdr-floor.env
+          mkdir -p "$RUNNER_TEMP/floor-home" "$RUNNER_TEMP/floor-copy/mods"
+          cp -R mods/Office "$RUNNER_TEMP/floor-copy/mods/Office"
+          export HERDR_APP_HOME="$RUNNER_TEMP/floor-home"
+          "$RUNNER_TEMP/floor/herdr-app/herdr-app" --version
+          "$RUNNER_TEMP/floor/herdr-app/herdr-app" check "$RUNNER_TEMP/floor-copy/mods/Office" || { echo "CHECK FAILED: the mod does not load on Herdr $HERDR_FLOOR"; exit 1; }
 
   install-sh:
     name: install.sh (${{ matrix.os }})
@@ -54,6 +72,46 @@ jobs:
       - name: shellcheck
         if: runner.os == 'Linux'
         run: shellcheck -s sh install.sh
+      - name: Download Herdr floor version (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          . ./.github/herdr-floor.env
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 180 -o "$RUNNER_TEMP/floor.tgz" "https://releases.herdr.dev/app/$HERDR_FLOOR/herdr-app-macos-aarch64.tar.gz" || { echo "DOWNLOAD FAILED: could not fetch Herdr $HERDR_FLOOR (not a failure of the mod)"; exit 1; }
+          [ "$(shasum -a 256 "$RUNNER_TEMP/floor.tgz" | cut -d' ' -f1)" = "$HERDR_FLOOR_SHA256_MACOS_AARCH64" ] || { echo "DOWNLOAD FAILED: the Herdr $HERDR_FLOOR download does not match the checksum kept in the repository"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/floor"
+          tar -xzf "$RUNNER_TEMP/floor.tgz" -C "$RUNNER_TEMP/floor"
+      - name: herdr-app check on the floor version (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          . ./.github/herdr-floor.env
+          mkdir -p "$RUNNER_TEMP/floor-home" "$RUNNER_TEMP/floor-copy/mods"
+          cp -R mods/Office "$RUNNER_TEMP/floor-copy/mods/Office"
+          export HERDR_APP_HOME="$RUNNER_TEMP/floor-home"
+          "$RUNNER_TEMP/floor/Herdr.app/Contents/MacOS/Herdr" --version
+          "$RUNNER_TEMP/floor/Herdr.app/Contents/MacOS/Herdr" check "$RUNNER_TEMP/floor-copy/mods/Office" || { echo "CHECK FAILED: the mod does not load on Herdr $HERDR_FLOOR"; exit 1; }
+      - name: Download the newest Herdr (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 60 -o "$RUNNER_TEMP/latest.json" https://releases.herdr.dev/app/latest.json || { echo "DOWNLOAD FAILED: could not read the newest Herdr's details"; exit 1; }
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); t=d["targets"]["macos-aarch64"]; print(d["version"], t["sha256"], t["url"])' "$RUNNER_TEMP/latest.json" > "$RUNNER_TEMP/newest.txt"
+          read -r ver sha url < "$RUNNER_TEMP/newest.txt"
+          echo "newest Herdr: $ver"
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 180 -o "$RUNNER_TEMP/newest.tgz" "$url" || { echo "DOWNLOAD FAILED: could not fetch Herdr $ver (not a failure of the mod)"; exit 1; }
+          [ "$(shasum -a 256 "$RUNNER_TEMP/newest.tgz" | cut -d' ' -f1)" = "$sha" ] || { echo "DOWNLOAD FAILED: the Herdr $ver download does not match its published checksum"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/newest"
+          tar -xzf "$RUNNER_TEMP/newest.tgz" -C "$RUNNER_TEMP/newest"
+      - name: herdr-app check on the newest Herdr (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/newest-home" "$RUNNER_TEMP/newest-copy/mods"
+          cp -R mods/Office "$RUNNER_TEMP/newest-copy/mods/Office"
+          export HERDR_APP_HOME="$RUNNER_TEMP/newest-home"
+          "$RUNNER_TEMP/newest/Herdr.app/Contents/MacOS/Herdr" --version
+          "$RUNNER_TEMP/newest/Herdr.app/Contents/MacOS/Herdr" check "$RUNNER_TEMP/newest-copy/mods/Office" || { echo "CHECK FAILED: the mod does not load on the newest Herdr"; exit 1; }
       - name: Install, update, uninstall
         run: |
           set -eu
@@ -154,6 +212,35 @@ jobs:
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
           $r = Invoke-ScriptAnalyzer -Path install.ps1 -Severity Warning,Error
           if ($r) { $r | Format-Table -AutoSize | Out-String | Write-Output; exit 1 }
+      - name: herdr-app check on Windows (may fail; the run summary says pass or fail and the app version)
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          # Not a required result: it only reports whether the Herdr app can check the mod on Windows.
+          $ErrorActionPreference = "Stop"
+          $floor = @{}
+          Get-Content .github/herdr-floor.env | Where-Object { $_ -match '^[A-Z0-9_]+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $floor[$k] = $v }
+          $ver = $floor["HERDR_FLOOR"]
+          $result = "herdr-app check on Windows (Herdr $ver): not run"
+          try {
+            $dir = Join-Path $env:RUNNER_TEMP "floor-win"
+            New-Item -ItemType Directory -Path $dir, "$dir-home", "$dir-copy\mods" -Force | Out-Null
+            try { Invoke-WebRequest -Uri "https://releases.herdr.dev/app/$ver/herdr-app-windows-x86_64.tar.gz" -OutFile "$dir.tgz" -TimeoutSec 120 }
+            catch { throw "DOWNLOAD FAILED: $_" }
+            if ((Get-FileHash "$dir.tgz" -Algorithm SHA256).Hash.ToLower() -ne $floor["HERDR_FLOOR_SHA256_WINDOWS_X86_64"]) { throw "DOWNLOAD FAILED: checksum does not match the one kept in the repository" }
+            tar -xzf "$dir.tgz" -C $dir
+            Copy-Item -Recurse mods\Office "$dir-copy\mods\Office"
+            $env:HERDR_APP_HOME = "$dir-home"
+            $app = "$dir\herdr-app\herdr-app.exe"
+            $appVersion = (& $app --version 2>&1 | Out-String).Trim()
+            & $app check "$dir-copy\mods\Office"
+            if ($LASTEXITCODE -ne 0) { throw "CHECK FAILED: herdr-app check exited with $LASTEXITCODE" }
+            $result = "herdr-app check on Windows: PASSED ($appVersion)"
+          } catch { $result = "herdr-app check on Windows (Herdr $ver): FAILED. $_" }
+          Write-Output $result
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $result
+          if ($result -notlike "*PASSED*") { exit 1 }
       - name: Install, update, uninstall (PowerShell 7 and Windows PowerShell 5.1)
         shell: pwsh
         run: |
@@ -244,6 +331,12 @@ jobs:
           grep -q "\"version\": \"$v\"" mods/Office/mod.json || { echo "mod.json version isn't $v"; exit 1; }
           grep -q "\$OfficeVersion = \"$v\"" install.ps1 || { echo "install.ps1 version isn't $v"; exit 1; }
           grep -q "^## $v " CHANGELOG.md || { echo "CHANGELOG.md has no section for $v"; exit 1; }
+      - name: Documents name the Herdr floor version
+        run: |
+          . ./.github/herdr-floor.env
+          for f in README.md CONTRIBUTING.md; do
+            grep -qF "$HERDR_FLOOR" "$f" || { echo "$f does not name the Herdr floor version $HERDR_FLOOR"; exit 1; }
+          done
       - name: Links in the documents resolve
         run: |
           python3 - <<'PY'
