@@ -210,6 +210,9 @@ jobs:
             & $ps -NoProfile -File install.ps1 -AppHome $app -Name "a/b"
             if ($LASTEXITCODE -ne 2) { throw "$ps accepted a bad name (exit $LASTEXITCODE)" }
           }
+          # Every check above passed. The last native command ended with the exit code 2 that was
+          # expected, and the step would report it as its own result, so end it explicitly.
+          exit 0
 
   docs:
     name: Docs
@@ -258,7 +261,7 @@ jobs:
                           req = urllib.request.Request(target, method="HEAD", headers={"User-Agent": "docs-check"})
                           urllib.request.urlopen(req, timeout=20)
                       except Exception as e:
-                          # a repository that is not published yet, or a site that refuses HEAD, is not a broken link
+                          # only a page that is gone (404 or 410) is a broken link; a site that is down or refuses HEAD is not
                           if getattr(e, "code", 0) in (404, 410):
                               bad.append(f"{doc}: {link} -> {e}")
                   elif not os.path.exists(target):
