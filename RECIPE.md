@@ -87,7 +87,7 @@ A Herdr mod: ES modules for the app's gpui-kit (QuickJS on the UI thread). No np
 {
   "place": "none",
   "title": "Office",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "overlay": { "kind": "dialog", "width": 0.92, "height": 0.9 },
   "palette": [
     { "title": "Office: open for this space", "command": "tab.new", "args": { "mod": "Office", "name": "Office" }, "words": "agents office who is doing what status" },
@@ -112,7 +112,7 @@ Herdr calls used: `spaces()`, `agents()`, `terminals()`, `panes()`, `focused()`,
 - **Bubbles.** Lay them out so none covers another bubble, a name plate or a label; hovering a person shows the full line. Cut lines to about 110 characters.
 - **Stable looks.** Skin, hair and style depend only on the agent's address, so a person never changes looks between updates.
 - **Pixel art stays crisp.** Snap world units to whole stage pixels; people use their own, larger grid (1.4 times).
-- **The version lives in five places** that must agree: `self.js` (`export const VERSION = "1.1.0";`), `mod.json`, `install.sh` (`VERSION=1.1.0`), `install.ps1` (`$OfficeVersion = "1.1.0"`), and the heading in `CHANGELOG.md`.
+- **The version lives in five places** that must agree: `self.js` (`export const VERSION = "1.2.0";`), `mod.json`, `install.sh` (`VERSION=1.2.0`), `install.ps1` (`$OfficeVersion = "1.2.0"`), and the heading in `CHANGELOG.md`.
 - **Sentence case** in everything the person reads. Demo and test data use made-up names only.
 - **A filter can miss things.** Say so in the README; do not promise a screenshot is safe.
 

@@ -4,3 +4,6 @@
 # Written by Herdr into checked or installed copies.
 mods/*/jsconfig.json
 mods/*/*.d.ts
+# Python bytecode.
+__pycache__/
+*.pyc

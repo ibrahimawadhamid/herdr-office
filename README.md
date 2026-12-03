@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" alt="Office for Herdr: banner artwork made from the mod's own sprites: your agents as people in a small pixel office." width="100%">
+  <img src="docs/banner.png" alt="Office for Herdr: your agents as people in an isometric pixel office, a capture of the app." width="100%">
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <b>Your agents as people in a small pixel office. One glance tells you who is working,<br>
+  <b>Your agents as people in a small isometric pixel office. One glance tells you who is working,<br>
   who has finished, and who is waiting for you.</b>
 </p>
 

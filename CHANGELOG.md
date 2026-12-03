@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 (2026-12-03)
+
+- New: **an isometric office.** The office is now drawn in three-quarter pixel art: floors, walls, desks,
+  furniture and characters, with their status poses, in every view and at every zoom level. Everything
+  that worked before still works.
+- New: a remade banner, screenshots (dark and light), demo clip and a social preview image, all from the
+  new art.
+
 ## 1.1.0 (2026-12-03)
 
 - New: **Office: all spaces**, a view of every space at a glance. One card per space with its head count

@@ -15,7 +15,7 @@ import { SELF, S, VERSION, REPO } from "./self.js";
 import { SpaceBoard, demoSource } from "./space.js";
 import { buildOffice, HOME_ROOM } from "./office.js";
 import { Sim } from "./sim.js";
-import { geometry, plateRects, layoutBubbles, drawBuilding, drawDesks, drawOver, drawBody, drawTag, drawFlashes, drawEffects, drawMood, drawParty, stance } from "./draw.js";
+import { geometry, plateRects, layoutBubbles, drawFloors, drawScene, drawPlates, drawBody, drawTag, drawFlashes, drawEffects, drawMood, drawParty, stance } from "./draw.js";
 import { teamColor, roomName, alpha, inkOn } from "./palette.js";
 import { actLine, eventLine, fmtTokens, fmtSpan, clock, clip, eventKey, ACT_ICON } from "./text.js";
 import { Camera, goalFor, levelOf, wallView, zoomControl } from "./zoom.js";
@@ -390,11 +390,11 @@ export default class Office extends View {
     const compact = G.u < 1.1;
     // focused people are drawn last, so their bubble is on top
     const tagOrder = [...actors].sort((a, b) => focus.has(a.id) - focus.has(b.id));
-    stage = stage.children(drawBuilding(G, o, t, { counts, selRoom: this.ui.room, onRoom: pickRoom, open }))
-      .children(drawDesks(G, o, seated))
+    const bodies = actors.map((a) => { const p = a.moving && a.legs.length ? a.legs[0] : a; return { x: p.x, y: p.y, el: drawBody(G, a, ghost(a), this.ui.sel === a.id ? "sel" : this.ui.hi === a.id ? "hi" : null, t) }; });
+    stage = stage.children(drawFloors(G, o, t, { counts, selRoom: this.ui.room, onRoom: pickRoom, open }))
+      .children(drawScene(G, o, t, { selRoom: this.ui.room }, seated, bodies))
       .children(drawFlashes(G, o, sim.effects))
-      .children(actors.map((a) => drawBody(G, a, ghost(a), this.ui.sel === a.id ? "sel" : this.ui.hi === a.id ? "hi" : null, t)))
-      .children(drawOver(G, o))
+      .children(drawPlates(G, o, t, { counts, selRoom: this.ui.room, onRoom: pickRoom }))
       .children(drawMood(G, o, snap, t, this.stage))
       .children(tagOrder.map((a) => drawTag(G, a, ghost(a), t, {
         compact, onSelect: select, onHover: hover, bubble: bubbles.get(a.id), wait: needsWait(this, a.id),
@@ -416,11 +416,11 @@ export default class Office extends View {
     const place = (card, right) => div().absolute().bottom(10).when(right, (el) => el.right(10)).when(!right, (el) => el.left(10)).child(card);
     if (sel) {
       const a = sim.actors.get(sel.id);
-      const onLeft = a ? G.X((a.moving && a.legs.length ? a.legs[0] : a).x) < this.stage.width / 2 : false;
+      const onLeft = a ? G.X((a.moving && a.legs.length ? a.legs[0] : a).x, (a.moving && a.legs.length ? a.legs[0] : a).y) < this.stage.width / 2 : false;
       stage = stage.child(place(this.memberCard(t, sel), onLeft));
     } else if (this.ui.room && o.rooms[this.ui.room]) {
       const r = o.rooms[this.ui.room];
-      stage = stage.child(place(this.roomCard(t, this.ui.room), G.X(r.x + r.w / 2) < this.stage.width / 2));
+      stage = stage.child(place(this.roomCard(t, this.ui.room), G.X(r.x + r.w / 2, r.y + r.h / 2) < this.stage.width / 2));
     }
     return stage;
   }

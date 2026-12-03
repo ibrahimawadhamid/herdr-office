@@ -2,11 +2,24 @@
 // (1 unit = 1 art pixel of the furniture). Positions of people are their feet (bottom centre).
 
 export const K = {
-  WALL_T: 14, WALL_S: 3, CORR: 22, SPINE: 30, SLOT_W: 40, SLOT_H: 50, WALK: 14, AISLE: 16,
-  CS: 1.4,          // people are drawn larger than the furniture grid, so they read first
+  WALL_T: 12, WALL_S: 3, CORR: 22, SPINE: 30, SLOT_W: 40, SLOT_H: 38, WALK: 8, AISLE: 16, WALL_H: 20,
+  CS: 1.6,          // people are drawn larger than the furniture grid, so they read first
 };
 const SPECIAL = ["lounge", "waiting"];
 export const HOME_ROOM = {};
+
+/**
+ * The stage is drawn isometric (2:1): a world point (x, y) lands at screen ((x - y) u, (x + y) u / 2).
+ * The floor plan then fills a diamond; this is the scale that makes the diamond and the wall height fit W x H.
+ */
+export function isoScale(W, H, ww, hh) {
+  return Math.max(0.4, Math.min(4.6, Math.min(W / (ww + hh), H / ((ww + hh) / 2 + K.WALL_H))));
+}
+/** Offsets that centre the diamond below the headroom: the world's top corner (0, 0) is at (ox, oy). */
+export function isoPlace(W, H, top, u, ww, hh) {
+  const w = (ww + hh) * u, h = ((ww + hh) / 2 + K.WALL_H) * u;
+  return { ox: (W - w) / 2 + hh * u, oy: top + K.WALL_H * u + Math.max(0, (H - h) / 2) };
+}
 
 /** Every way to cut `n` rooms (kept in order) into `rows` runs. */
 function partitions(n, rows) {
@@ -53,18 +66,19 @@ export function buildOffice(W, H0, spec) {
       const widths = rows.map((row) => row.reduce((a, r) => a + r.w, 0));
       const heights = rows.map((row) => Math.max(...row.map((r) => r.h)) + K.CORR);
       const ww = Math.max(...widths) + K.SPINE, hh = heights.reduce((a, b) => a + b, 0);
-      const u = Math.min(W / ww, H / hh);
+      const u = isoScale(W, H, ww, hh);
       const score = u * (1 - 0.3 * (Math.max(...widths) - Math.min(...widths)) / Math.max(...widths));
       if (!best || score > best.score) best = { score, u, rows, widths, heights, ww, hh };
     }
   }
-  const u = Math.max(0.4, Math.min(4.6, best.u));
   const widest = Math.max(...best.widths);
-  const fullW = Math.min(W / u - K.SPINE, widest * 1.35);             // rooms stretch a little to share one right edge
-  const fy = Math.max(1, Math.min(1.22, (H / u) / best.hh));
+  const fullW = widest;                                               // rooms stretch to share one right edge
+  const fy = 1;
   const worldW = fullW + K.SPINE, worldH = best.hh * fy;
+  const u = isoScale(W, H, worldW, worldH);
+  const fit = isoPlace(W, H, TOP, u, worldW, worldH);
   const office = {
-    u, worldW, worldH, ox: Math.max(0, (W - worldW * u) / 2), oy: TOP + Math.max(0, (H - worldH * u) / 2),
+    u, worldW, worldH, ox: fit.ox, oy: fit.oy,
     rooms: {}, list: [], corridors: [], spineX: fullW, sx: fullW + K.SPINE / 2,
     sig: `${Math.round(W)}x${Math.round(H0)}:${rooms.map((r) => `${r.key}${r.need ?? ""}`).join(",")}:${rooms.find((r) => r.key === "lounge").w}`,
   };
@@ -148,9 +162,9 @@ function makeRoom(spec, x, y, w, h, row) {
   return r;
 }
 
-export const deskAt = (d) => ({ x: d.x + 6, y: d.y });                // where the desk sprite (28x16) goes
-export const seatOf = (d) => ({ x: d.x + 20, y: d.y + 46 });
-export const visitOf = (d) => ({ x: d.x + 37, y: d.y + 49 });
+export const deskAt = (d) => ({ x: d.x + 6, y: d.y });                // the desk's footprint corner (28 wide, 14 deep)
+export const seatOf = (d) => ({ x: d.x + 20, y: d.y + 25 });
+export const visitOf = (d) => ({ x: d.x + 37, y: d.y + 27 });
 
 /** Waypoints from one place to another: through doors, along corridors and the spine. */
 export function route(office, from, to) {

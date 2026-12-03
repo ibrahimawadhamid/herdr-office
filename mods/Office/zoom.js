@@ -5,6 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { alpha, teamColor } from "./palette.js";
 import { clip, fmtSpan } from "./text.js";
+import { frameRect, centreOn } from "./iso.js";
 
 export const LEVELS = [["floor", "Floor"], ["room", "Room"], ["desk", "Desk"], ["wall", "Badges"]];
 export const CROWD = 30;           // more agents than this and the badge wall opens by itself, until the user picks a level
@@ -36,15 +37,16 @@ export function goalFor(o, stage, ui, snap, sim) {
   if (level === "room") {
     const r = o.rooms[roomKey(o, ui, snap, sim)];
     if (!r) return floor;
-    const u = clamp(Math.min(W / (r.w + 12), H / (r.h + 12)), o.u, 6);
-    return { u, ox: (W - r.w * u) / 2 - r.x * u, oy: TOP + (H - r.h * u) / 2 - r.y * u };
+    const f = frameRect(r, W, H, TOP, 12);
+    const u = clamp(f.u, o.u, 6);
+    return u === f.u ? f : { u, ...centreOn(u, r.x + r.w / 2, r.y + r.h / 2, W / 2, TOP + H / 2) };
   }
   if (level === "desk") {
     const who = (ui.sel && sim.actors.get(ui.sel)) ?? [...sim.actors.values()].sort((a, b) => a.order - b.order)[0];
     if (!who) return floor;
-    const u = clamp(Math.min(W / 70, H / 56), o.u, 7);
+    const u = clamp(Math.min(W / 96, H / 72), o.u, 7);
     const at = who.moving && who.legs.length ? who.legs[0] : sim.posAt(who, Date.now());   // where they are drawn: a walker at the end of the leg, as the cards do
-    return { u, ox: W * 0.36 - at.x * u, oy: TOP + H * 0.52 - at.y * u };   // left of centre: the agent card opens on the right
+    return { u, ...centreOn(u, at.x, at.y - 10, W * 0.36, TOP + H * 0.52) };   // left of centre: the agent card opens on the right
   }
   return floor;
 }
