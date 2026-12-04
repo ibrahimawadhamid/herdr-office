@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" alt="Office for Herdr: your agents as people in an isometric pixel office, a capture of the app." width="100%">
+  <img src="docs/banner.png" alt="Office for Herdr: your agents as people in a pixel office, shown in the flat 2D look and the isometric 3D look, with the 2D / 3D switch of the app header." width="100%">
 </p>
 
 <p align="center">
@@ -12,13 +12,14 @@
 </p>
 
 <p align="center">
-  <b>Your agents as people in a small isometric pixel office. One glance tells you who is working,<br>
-  who has finished, and who is waiting for you.</b>
+  <b>Your agents as people in a small pixel office, in two looks: flat 2D (the default) or isometric 3D.<br>
+  One glance tells you who is working, who has finished, and who is waiting for you.<br>
+  Switch looks with the 2D / 3D buttons in the header; the choice is remembered.</b>
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="A recording of the app showing the demo space, with characters at desks while they work, a few in the break area, and one standing in the Waiting for you room with a red badge." width="100%"><br>
-  <sub>A recording of the Herdr app showing the demo space (invented names).</sub>
+  <img src="docs/demo.gif" alt="Frames of the app showing the demo space in the flat 2D look, then in the isometric 3D look, then back to 2D, with the 2D / 3D switch in the header changing state. The frames were captured with the look set in the shared state, not by recording a mouse click." width="100%"><br>
+  <sub>Frames from the Herdr app showing the demo space in both looks (invented names).</sub>
 </p>
 
 Office is a mod for the [Herdr](https://herdr.dev) app. Open it in any space and every agent of that
@@ -43,11 +44,15 @@ space gets a character. No setup, no configuration.
 - 🔒 **Private by design.** No network, no telemetry, no tokens spent. It only reads what Herdr already
   shows you, and it never types into a terminal.
 
-| Dark theme | Light theme |
+| 2D look (the default) | 3D look |
 |---|---|
-| ![Office in the dark theme, a screenshot of the app showing the demo space](docs/office-dark.png) | ![Office in the light theme, a screenshot of the app showing the demo space](docs/office-light.png) |
+| ![Office in the flat 2D look, a screenshot of the app showing the demo space](docs/office-2d.png) | ![Office in the isometric 3D look, a screenshot of the app showing the demo space](docs/office-dark.png) |
 
-<sub>Both images are screenshots of the Herdr app showing the demo space (invented names).</sub>
+The 3D look in the light theme:
+
+![Office in the isometric 3D look and the light theme, a screenshot of the app showing the demo space](docs/office-light.png)
+
+<sub>All images are screenshots of the Herdr app showing the demo space (invented names). The look switch is the **2D / 3D** pair of buttons at the top right of the Office header.</sub>
 
 ## Install in ten seconds
 
