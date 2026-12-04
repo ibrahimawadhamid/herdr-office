@@ -37,6 +37,10 @@ export function goalFor(o, stage, ui, snap, sim) {
   if (level === "room") {
     const r = o.rooms[roomKey(o, ui, snap, sim)];
     if (!r) return floor;
+    if (o.look === "2d") {
+      const u = clamp(Math.min(W / (r.w + 12), H / (r.h + 12)), o.u, 6);
+      return { u, ox: (W - r.w * u) / 2 - r.x * u, oy: TOP + (H - r.h * u) / 2 - r.y * u };
+    }
     const f = frameRect(r, W, H, TOP, 12);
     const u = clamp(f.u, o.u, 6);
     return u === f.u ? f : { u, ...centreOn(u, r.x + r.w / 2, r.y + r.h / 2, W / 2, TOP + H / 2) };
@@ -44,6 +48,11 @@ export function goalFor(o, stage, ui, snap, sim) {
   if (level === "desk") {
     const who = (ui.sel && sim.actors.get(ui.sel)) ?? [...sim.actors.values()].sort((a, b) => a.order - b.order)[0];
     if (!who) return floor;
+    if (o.look === "2d") {
+      const u = clamp(Math.min(W / 70, H / 56), o.u, 7);
+      const at = who.moving && who.legs.length ? who.legs[0] : sim.posAt(who, Date.now());
+      return { u, ox: W * 0.36 - at.x * u, oy: TOP + H * 0.52 - at.y * u };
+    }
     const u = clamp(Math.min(W / 96, H / 72), o.u, 7);
     const at = who.moving && who.legs.length ? who.legs[0] : sim.posAt(who, Date.now());   // where they are drawn: a walker at the end of the leg, as the cards do
     return { u, ...centreOn(u, at.x, at.y - 10, W * 0.36, TOP + H * 0.52) };   // left of centre: the agent card opens on the right
@@ -82,6 +91,14 @@ export function zoomControl(t, ui, snap, pick) {
       .bg(key === on ? alpha(t.accent, 0.28) : alpha(t.surface, 0)).text_color(key === on ? t.foreground : t.muted).hover((st) => st.bg(t.hover))
       .tooltip({ floor: "The whole floor plan", room: "One room, close up", desk: "One agent's desk, close up", wall: "A badge for every agent, for a crowd" }[key])
       .on_click((_e, cx) => pick(key, cx)).child(name)));
+}
+
+/** The look switch for the header: "2D" and "3D". `pick(look, cx)` is told which one was clicked. */
+export function lookControl(t, look, pick) {
+  return h_flex().id("vo-look").flex_none().h(22).items_center().rounded(11).border_1().border_color(t.border).overflow_hidden()
+    .children([["2d", "2D", "The flat top-down office"], ["3d", "3D", "The isometric office"]].map(([key, name, tip]) => div().id(`vo-look-${key}`).px(9).h_full().flex().items_center().text_size(11).whitespace_nowrap().cursor_pointer()
+      .bg(key === look ? alpha(t.accent, 0.28) : alpha(t.surface, 0)).text_color(key === look ? t.foreground : t.muted).hover((st) => st.bg(t.hover))
+      .tooltip(tip).on_click((_e, cx) => pick(key, cx)).child(name)));
 }
 
 const ORDER = { needs: 0, error: 1, code: 2, done: 3, idle: 4 };

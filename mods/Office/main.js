@@ -15,10 +15,10 @@ import { SELF, S, VERSION, REPO } from "./self.js";
 import { SpaceBoard, demoSource } from "./space.js";
 import { buildOffice, HOME_ROOM } from "./office.js";
 import { Sim } from "./sim.js";
-import { geometry, plateRects, layoutBubbles, drawFloors, drawScene, drawPlates, drawBody, drawTag, drawFlashes, drawEffects, drawMood, drawParty, stance } from "./draw.js";
+import { pen, getLook, setLook } from "./look.js";
 import { teamColor, roomName, alpha, inkOn } from "./palette.js";
 import { actLine, eventLine, fmtTokens, fmtSpan, clock, clip, eventKey, ACT_ICON } from "./text.js";
-import { Camera, goalFor, levelOf, wallView, zoomControl } from "./zoom.js";
+import { Camera, goalFor, levelOf, wallView, zoomControl, lookControl } from "./zoom.js";
 import { History, replaySnap } from "./history.js";
 import { replayBar, sparkline } from "./replay.js";
 import { needsStrip, needsToast, needsWait, needsNote, needsTick, needsCheck } from "./needs.js";
@@ -219,7 +219,7 @@ export default class Office extends View {
     this.idleMax = Math.max(this.idleMax ?? 0, idle);
     if (spaceMode) { this.rooms.clear(); }
     const spec = { teams, idle: this.idleMax, waiting: this.waitMax ?? 0, show: { waiting: true, command: false, integration: false } };
-    const o = buildOffice(this.stage.width, this.stage.height, spec);
+    const o = buildOffice(this.stage.width, this.stage.height, spec, getLook());
     if (this.office && this.office.sig === o.sig) return;
     this.office = o;
     this.sim.setOffice(o, now);
@@ -327,7 +327,7 @@ export default class Office extends View {
       .when(y.idle > 0, (el) => el.child(this.chip(t, `${y.idle} resting`, t.idle)))
       .when(y.error > 0, (el) => el.child(this.chip(t, `${y.error} with an error`, t.blocked, true)))
       .child(label(narrow ? `${total}${helpers ? `+${helpers}` : ""}` : `${total} in ${s.space?.tabs ?? 0} tabs${helpers ? ` · ${helpers} helpers` : ""}${s.shells ? ` · ${s.shells} shells` : ""}`)));
-    if (!tiny) bar = bar.child(div().flex_1()).child(this.button(t, "vo-shells", narrow ? `Shells${s.shells ? ` ${s.shells}` : ""}` : this.ui.shells ? "Hide shells" : "Show shells", (cx) => { this.ui.shells = !this.ui.shells; if (this.board) this.board.shells = this.ui.shells; this.ingest(Date.now()); cx.notify(); }, narrow && this.ui.shells))
+    if (!tiny) bar = bar.child(div().flex_1()).child(lookControl(t, getLook(), (look, cx) => { setLook(look); cx.notify(); })).child(this.button(t, "vo-shells", narrow ? `Shells${s.shells ? ` ${s.shells}` : ""}` : this.ui.shells ? "Hide shells" : "Show shells", (cx) => { this.ui.shells = !this.ui.shells; if (this.board) this.board.shells = this.ui.shells; this.ingest(Date.now()); cx.notify(); }, narrow && this.ui.shells))
       .child(this.button(t, "vo-toggle", narrow ? "Panel" : panelOpen ? "Hide panel" : "Show panel", (cx) => { this.ui.panel = !panelOpen; cx.notify(); }, narrow && panelOpen));
     if (!tiny && (this.size?.width ?? 1000) >= 520) bar = bar.child(zoomControl(t, this.ui, s, (level, cx) => this.zoomTo(level, cx)));
     bar = bar.child(spacesButton(this, t));
@@ -366,9 +366,11 @@ export default class Office extends View {
         }
       });
     const snap = this.snap, sim = this.sim;
+    if (this.office && this.stage && this.office.look !== getLook()) { this.layout(Date.now()); }
     const o = this.office && this.stage ? this.cam.view(this.office, goalFor(this.office, this.stage, this.ui, snap, sim)) : this.office;
     if (!o || !this.stage) return stage;
-    const G = geometry(o, zoom);
+    const P = pen(o.look);
+    const G = P.geometry(o, zoom);
     const counts = {};
     for (const m of Object.values(snap.members)) { if (m.helperOf) continue; const k = snap.mode === "space" ? m.team : HOME_ROOM[m.team] ?? m.team; counts[k] = (counts[k] ?? 0) + 1; if (m.act === "needs") counts.waiting = (counts.waiting ?? 0) + 1; }
     const actors = [...sim.actors.values()].sort((a, b) => a.order - b.order);
@@ -380,27 +382,24 @@ export default class Office extends View {
       const g = a.goal, m = snap.members[a.id];
       if (a.moving && a.legs.length && a.legs[0].zone !== a.zone) { open.add(a.zone); open.add(a.legs[0].zone); }
       if (!m || a.moving || !g?.desk) continue;
-      seated.set(`${g.deskRoom}:${g.desk.i}`, g.pose === "slump" ? "alert" : g.pose === "sleep" ? "sleep" : stance(a, m).motion === "type" ? "type" : "read");
+      seated.set(`${g.deskRoom}:${g.desk.i}`, g.pose === "slump" ? "alert" : g.pose === "sleep" ? "sleep" : P.stance(a, m).motion === "type" ? "type" : "read");
     }
     const select = (id, cx) => { this.ui.sel = this.ui.sel === id ? null : id; this.ui.room = null; cx.notify(); };
     const hover = (id, on, cx) => { const next = on ? id : (this.ui.hover === id ? null : this.ui.hover); if (next !== this.ui.hover) { this.ui.hover = next; cx.notify(); } };
     const pickRoom = (key, cx) => { this.ui.room = this.ui.room === key ? null : key; this.ui.sel = null; cx.notify(); };
     const focus = new Set([this.ui.hover, this.ui.sel, this.ui.hi].filter(Boolean));
-    const bubbles = layoutBubbles(G, actors, ghost, snap, this.stage, plateRects(G, o, counts), focus);
+    const bubbles = P.layoutBubbles(G, actors, ghost, snap, this.stage, P.plateRects(G, o, counts), focus);
     const compact = G.u < 1.1;
     // focused people are drawn last, so their bubble is on top
     const tagOrder = [...actors].sort((a, b) => focus.has(a.id) - focus.has(b.id));
-    const bodies = actors.map((a) => { const p = a.moving && a.legs.length ? a.legs[0] : a; return { x: p.x, y: p.y, el: drawBody(G, a, ghost(a), this.ui.sel === a.id ? "sel" : this.ui.hi === a.id ? "hi" : null, t) }; });
-    stage = stage.children(drawFloors(G, o, t, { counts, selRoom: this.ui.room, onRoom: pickRoom, open }))
-      .children(drawScene(G, o, t, { selRoom: this.ui.room }, seated, bodies))
-      .children(drawFlashes(G, o, sim.effects))
-      .children(drawPlates(G, o, t, { counts, selRoom: this.ui.room, onRoom: pickRoom }))
-      .children(drawMood(G, o, snap, t, this.stage))
-      .children(tagOrder.map((a) => drawTag(G, a, ghost(a), t, {
+    const bodies = actors.map((a) => { const p = a.moving && a.legs.length ? a.legs[0] : a; return { x: p.x, y: p.y, el: P.drawBody(G, a, ghost(a), this.ui.sel === a.id ? "sel" : this.ui.hi === a.id ? "hi" : null, t) }; });
+    stage = stage.children(P.stage(G, o, t, { counts, selRoom: this.ui.room, onRoom: pickRoom, open }, seated, bodies, P.drawFlashes(G, o, sim.effects)).flat(Infinity))
+      .children(P.drawMood(G, o, snap, t, this.stage))
+      .children(tagOrder.map((a) => P.drawTag(G, a, ghost(a), t, {
         compact, onSelect: select, onHover: hover, bubble: bubbles.get(a.id), wait: needsWait(this, a.id),
         star: sim.effects.find((e) => e.kind === "star" && e.who === a.id)?.text,
       })))
-      .children(drawEffects(G, o, sim, t, this.stage));
+      .children(P.drawEffects(G, o, sim, t, this.stage));
     if (snap.mode === "space" && levelOf(this.ui, snap) === "wall") stage = stage.child(wallView(t, snap, this.ui, Date.now() / 1000, this.stage, (id, cx) => { this.ui.sel = this.ui.sel === id ? null : id; this.ui.room = null; cx.notify(); }));
     const bar = snap.mode === "space" ? replayBar(t, this.hist, this.ui, Date.now() / 1000, this.stage.width, (at, cx) => this.replayTo(at, cx), checking()) : null;
     if (bar) stage = stage.child(bar);
@@ -410,7 +409,7 @@ export default class Office extends View {
           .child(snap.space ? "No agents in this space yet. Start one in a tab and it walks in." : "No space to show yet.")));
     }
     stage = stage.children(needsToast(this, t, this.stage));
-    if (checking()) stage = stage.children(this.gallery(G, t));
+    if (checking()) stage = stage.children(this.gallery(G, t, P));
     // floating cards: one person, one room, or the end summary
     const sel = this.ui.sel && snap.members[this.ui.sel];
     const place = (card, right) => div().absolute().bottom(10).when(right, (el) => el.right(10)).when(!right, (el) => el.left(10)).child(card);
@@ -426,7 +425,7 @@ export default class Office extends View {
   }
 
   /** Check only: one of every pose and effect, so `herdr-app check` validates them all in the real runtime. */
-  gallery(G, t) {
+  gallery(G, t, P) {
     const poses = [
       { moving: true, dir: "left" }, { moving: true, dir: "right" }, { moving: true, dir: "up" }, { moving: true, dir: "down" },
       { goal: { pose: "sleep", desk: { col: 1 } } }, { goal: { pose: "sleep-front" } }, { goal: { pose: "cheer" } }, { goal: { pose: "slump" } },
@@ -438,12 +437,12 @@ export default class Office extends View {
     poses.forEach((p, i) => {
       const a = { id: `pose${i}`, x: 20 + i * 26, y: 60, zone: "hall", legs: p.moving ? [{ x: 30 + i * 26, y: 70, zone: "hall" }] : [], dur: 600, ease: ["linear", "ease-in", "ease-out", "ease-in-out"][i % 4], order: i, goal: { zone: "hall", face: "down", ...(p.goal ?? {}) }, moving: !!p.moving, dir: p.dir ?? "down", leaving: !!p.leaving };
       const m = { id: a.id, name: `Pose ${i}`, team: ["command", "staff", "qa", "backend"][i % 4], act: acts[i], note: "", role: "", isHead: i === 0, isLead: i === 1 };
-      out.push(drawBody(G, a, m, i === 2 ? "sel" : i === 3 ? "hi" : null, t), drawTag(G, a, m, t, {
+      out.push(P.drawBody(G, a, m, i === 2 ? "sel" : i === 3 ? "hi" : null, t), P.drawTag(G, a, m, t, {
         compact: i % 5 === 4, onSelect: () => {}, onHover: () => {}, star: i === 3 ? "T1 done" : null,
         bubble: i % 2 ? { x: 10 + i * 20, y: 30, w: 90, h: 17, text: "A bubble", forced: i === 1 } : null,
       }));
     });
-    return out.concat(drawParty(G, this.office, this.stage));
+    return out.concat(P.drawParty(G, this.office, this.stage));
   }
 
   // ---------------------------------------------------------------- cards

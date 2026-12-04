@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 (2026-12-04)
+
+- New: **a 2D / 3D switch** in the header. The flat top-down office of 1.1.0 is back as the default look;
+  the isometric office of 1.2.0 is one click away. The choice is remembered across restarts and shared by
+  every Office view. Everything on stage works in both looks.
+
 ## 1.2.0 (2026-12-03)
 
 - New: **an isometric office.** The office is now drawn in three-quarter pixel art: floors, walls, desks,

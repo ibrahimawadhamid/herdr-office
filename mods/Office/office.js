@@ -5,6 +5,9 @@ export const K = {
   WALL_T: 12, WALL_S: 3, CORR: 22, SPINE: 30, SLOT_W: 40, SLOT_H: 38, WALK: 8, AISLE: 16, WALL_H: 20,
   CS: 1.6,          // people are drawn larger than the furniture grid, so they read first
 };
+const K3 = K;
+/** The layout numbers of the flat 2D look (the 1.1.0 office); K above is the isometric 3D look. */
+export const K2 = { WALL_T: 14, WALL_S: 3, CORR: 22, SPINE: 30, SLOT_W: 40, SLOT_H: 50, WALK: 14, AISLE: 16, CS: 1.4 };
 const SPECIAL = ["lounge", "waiting"];
 export const HOME_ROOM = {};
 
@@ -36,7 +39,9 @@ function partitions(n, rows) {
  * spec: { teams: [{ key, count }], idle, waiting, show: { waiting, command, integration } }.
  * W, H0: stage size in px. Rooms exist only for the teams present; desks only for the seats needed.
  */
-export function buildOffice(W, H0, spec) {
+export function buildOffice(W, H0, spec, look = "3d") {
+  const flat = look === "2d";
+  const K = flat ? K2 : K3;
   const TOP = 42;                 // headroom above the top wall for activity badges and bubbles
   const H = Math.max(60, H0 - TOP);
   const rooms = [];
@@ -66,21 +71,30 @@ export function buildOffice(W, H0, spec) {
       const widths = rows.map((row) => row.reduce((a, r) => a + r.w, 0));
       const heights = rows.map((row) => Math.max(...row.map((r) => r.h)) + K.CORR);
       const ww = Math.max(...widths) + K.SPINE, hh = heights.reduce((a, b) => a + b, 0);
-      const u = isoScale(W, H, ww, hh);
+      const u = flat ? Math.min(W / ww, H / hh) : isoScale(W, H, ww, hh);
       const score = u * (1 - 0.3 * (Math.max(...widths) - Math.min(...widths)) / Math.max(...widths));
       if (!best || score > best.score) best = { score, u, rows, widths, heights, ww, hh };
     }
   }
   const widest = Math.max(...best.widths);
-  const fullW = widest;                                               // rooms stretch to share one right edge
-  const fy = 1;
-  const worldW = fullW + K.SPINE, worldH = best.hh * fy;
-  const u = isoScale(W, H, worldW, worldH);
-  const fit = isoPlace(W, H, TOP, u, worldW, worldH);
+  let u, worldW, worldH, fullW, fy, fit;
+  if (flat) {
+    u = Math.max(0.4, Math.min(4.6, best.u));
+    fullW = Math.min(W / u - K.SPINE, widest * 1.35);                 // rooms stretch a little to share one right edge
+    fy = Math.max(1, Math.min(1.22, (H / u) / best.hh));
+    worldW = fullW + K.SPINE; worldH = best.hh * fy;
+    fit = { ox: Math.max(0, (W - worldW * u) / 2), oy: TOP + Math.max(0, (H - worldH * u) / 2) };
+  } else {
+    fullW = widest;                                                   // rooms stretch to share one right edge
+    fy = 1;
+    worldW = fullW + K.SPINE; worldH = best.hh * fy;
+    u = isoScale(W, H, worldW, worldH);
+    fit = isoPlace(W, H, TOP, u, worldW, worldH);
+  }
   const office = {
-    u, worldW, worldH, ox: fit.ox, oy: fit.oy,
+    look, u, worldW, worldH, ox: fit.ox, oy: fit.oy,
     rooms: {}, list: [], corridors: [], spineX: fullW, sx: fullW + K.SPINE / 2,
-    sig: `${Math.round(W)}x${Math.round(H0)}:${rooms.map((r) => `${r.key}${r.need ?? ""}`).join(",")}:${rooms.find((r) => r.key === "lounge").w}`,
+    sig: `${look}:${Math.round(W)}x${Math.round(H0)}:${rooms.map((r) => `${r.key}${r.need ?? ""}`).join(",")}:${rooms.find((r) => r.key === "lounge").w}`,
   };
   let y = 0;
   best.rows.forEach((row, ri) => {
@@ -89,7 +103,7 @@ export function buildOffice(W, H0, spec) {
     let x = 0;
     office.corridors.push({ y: y + rh, cy: y + rh + K.CORR - 5 });
     for (const r of row) {
-      const room = makeRoom(r, x, y, r.w * fx, rh, ri);
+      const room = makeRoom(r, x, y, r.w * fx, rh, ri, K);
       room.cy = y + rh + K.CORR - 5;
       office.rooms[r.key] = room;
       office.list.push(room);
@@ -104,7 +118,7 @@ export function buildOffice(W, H0, spec) {
   return office;
 }
 
-function makeRoom(spec, x, y, w, h, row) {
+function makeRoom(spec, x, y, w, h, row, K) {
   const r = {
     key: spec.key, kind: spec.kind, x, y, w, h, row, desks: [], spots: [], items: [], boards: [], bench: [],
     ix: x + K.WALL_S, iy: y + K.WALL_T, iw: w - 2 * K.WALL_S, ih: h - K.WALL_T - K.WALL_S, bottom: y + h,
@@ -162,9 +176,9 @@ function makeRoom(spec, x, y, w, h, row) {
   return r;
 }
 
-export const deskAt = (d) => ({ x: d.x + 6, y: d.y });                // the desk's footprint corner (28 wide, 14 deep)
-export const seatOf = (d) => ({ x: d.x + 20, y: d.y + 25 });
-export const visitOf = (d) => ({ x: d.x + 37, y: d.y + 27 });
+export const deskAt = (d) => ({ x: d.x + 6, y: d.y });                // the desk's footprint corner (28 wide, 14 deep); the flat desk is 28x16
+export const seatOf = (d, look = "3d") => ({ x: d.x + 20, y: d.y + (look === "2d" ? 46 : 25) });
+export const visitOf = (d, look = "3d") => ({ x: d.x + 37, y: d.y + (look === "2d" ? 49 : 27) });
 
 /** Waypoints from one place to another: through doors, along corridors and the spine. */
 export function route(office, from, to) {

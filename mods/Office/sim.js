@@ -92,7 +92,7 @@ export class Sim {
     };
     const seat = (pose) => {
       if (!desk) return lounge();
-      return at(home, { ...seatOf(desk), face: "up" }, pose, { desk, deskRoom: home.key });
+      return at(home, { ...seatOf(desk, o.look), face: "up" }, pose, { desk, deskRoom: home.key });
     };
     // a helper stays beside whoever started it
     const boss = m.helperOf && this.actors.get(m.helperOf)?.goal;
